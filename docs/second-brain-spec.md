@@ -224,7 +224,7 @@ Threat model: someone breaks into the VPS to **read or delete notes**, or **abus
 - **Provisioning via Ansible** (`ansible/provision.yml`): base hardening, Docker, Caddy, app deploy, backup cron, fail2ban, UFW, unattended-upgrades — replaces the shell setup script
 - **Swap 2–4 GB** (OOM safety for Ollama on 8 GB, v0.4.2) + modest Ollama context length (2048–4096 tokens — KV cache is a big RAM consumer)
 
-- **SSH**: non-root sudo user; key-only auth (`PasswordAuthentication no`, `PermitRootLogin no`)
+- **SSH**: non-root sudo user; key-only auth (`PasswordAuthentication no`, `PermitRootLogin no`) + NOPASSWD sudo drop-in for brain (`/etc/sudoers.d/brain` — the SSH key is the auth factor)
 - **Firewall, default-deny inbound** — Hetzner Cloud Firewall *and* UFW: only port 22 (SSH) and 80/443 (Caddy) open. Everything else closed.
 - **Ollama bound to localhost only** (`127.0.0.1:11434`) — **critical**: the Ollama API has no built-in authentication; an exposed port 11434 is a known real-world attack target. The backend reaches it locally; the internet never does.
 - **App token auth** on all endpoints (already in design) + rate limiting on failed auth attempts

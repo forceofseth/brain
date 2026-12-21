@@ -85,6 +85,14 @@
         owner: brain
         group: brain
 
+    - name: Allow brain user passwordless sudo (key-only auth; SSH key is the auth factor)
+      ansible.builtin.copy:
+        content: "brain ALL=(ALL) NOPASSWD:ALL\n"
+        dest: /etc/sudoers.d/brain
+        mode: "0440"
+        owner: root
+        group: root
+
     - name: Harden sshd (key-only auth, no root login)
       ansible.builtin.lineinfile:
         path: /etc/ssh/sshd_config
@@ -239,21 +247,25 @@
         job: "DATABASE_PATH=/data/brain.db /usr/local/sbin/brain-backup.sh >> /var/log/brain-backup.log 2>&1"
       tags: [backup]
 
-    - name: Wait for the app to become healthy (via Caddy)
+    - name: Wait for the app to become healthy (public HTTPS, checked from controller)
       ansible.builtin.uri:
-        url: "https://127.0.0.1/health"
-        method: GET
-        validate_certs: false
-        headers:
-          Host: "{{ domain }}"
+        url: "https://{{ domain }}/health"
         status_code: 200
+      delegate_to: localhost
       register: health
       retries: 15
       delay: 4
       until: health.status == 200
 
   handlers:
-    - name: restart ssh
+    - name: restart ssh service
       ansible.builtin.service:
         name: ssh
         state: restarted
+      listen: restart ssh
+
+    - name: restart ssh socket (Ubuntu 24.04 socket activation)
+      ansible.builtin.service:
+        name: ssh.socket
+        state: restarted
+      listen: restart ssh
