@@ -1,0 +1,4 @@
+# Caddy automatically obtains and renews the Let's Encrypt certificate for $DOMAIN.
+{$DOMAIN} {
+	reverse_proxy app:8080
+}

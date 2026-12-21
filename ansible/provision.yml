@@ -1,0 +1,240 @@
+---
+# Provision, harden and deploy the brain server (netcup VPS, Ubuntu 24.04 LTS).
+#
+# Usage (from your Mac, after ordering the server):
+#   1. cp inventory.ini.example inventory.ini   # fill in server IP
+#   2. Create secrets.yml with ansible-vault (see vars below)
+#   3. ansible-playbook -i inventory.ini provision.yml --ask-vault-pass
+#
+# Idempotent: safe to re-run for updates and for the rebuild runbook.
+# Uses only ansible.builtin modules — no extra collections required.
+
+- name: Provision brain server
+  hosts: brain
+  become: true
+  vars:
+    app_dir: /opt/brain
+    app_repo: "https://github.com/forceofseth/brain.git"
+    domain: "brain.lukaskefer.dev"
+    swap_size_mb: 4096
+    backup_cron_minute: "7"
+    # Secrets — define these in an ansible-vault encrypted secrets.yml:
+    #   ssh_public_key: "ssh-ed25519 AAAA... you@mac"
+    #   brain_token: "<openssl rand -hex 32>"
+    #   age_recipient: "age1..."          # PUBLIC key only; private key stays offline
+    #   b2_account_id: "..."
+    #   b2_application_key: "..."
+    #   b2_bucket: "brain-backups"
+
+  tasks:
+    - name: Apt update and full upgrade
+      ansible.builtin.apt:
+        update_cache: true
+        upgrade: dist
+
+    - name: Install base packages
+      ansible.builtin.apt:
+        name:
+          - ufw
+          - fail2ban
+          - unattended-upgrades
+          - curl
+          - git
+          - rclone
+          - age
+          - sqlite3
+          - ca-certificates
+        state: present
+
+    - name: Enable automatic security updates
+      ansible.builtin.copy:
+        content: |
+          APT::Periodic::Update-Package-Lists "1";
+          APT::Periodic::Unattended-Upgrade "1";
+        dest: /etc/apt/apt.conf.d/20auto-upgrades
+        mode: "0644"
+
+    - name: Create deploy user
+      ansible.builtin.user:
+        name: brain
+        groups: sudo
+        shell: /bin/bash
+        create_home: true
+
+    - name: Ensure .ssh directory exists with correct permissions
+      ansible.builtin.file:
+        path: /home/brain/.ssh
+        state: directory
+        mode: "0700"
+        owner: brain
+        group: brain
+
+    - name: Install SSH public key for deploy user
+      ansible.builtin.copy:
+        content: "{{ ssh_public_key }}\n"
+        dest: /home/brain/.ssh/authorized_keys
+        mode: "0600"
+        owner: brain
+        group: brain
+
+    - name: Harden sshd (key-only auth, no root login)
+      ansible.builtin.lineinfile:
+        path: /etc/ssh/sshd_config
+        regexp: "{{ item.regexp }}"
+        line: "{{ item.line }}"
+      loop:
+        - { regexp: "^#?PasswordAuthentication", line: "PasswordAuthentication no" }
+        - { regexp: "^#?PermitRootLogin", line: "PermitRootLogin no" }
+      notify: restart ssh
+
+    - name: UFW default policies
+      # NOTE: Docker-published ports bypass UFW (Docker manages iptables itself).
+      # That is why docker-compose.yml publishes ONLY Caddy (80/443) and exposes
+      # the app port solely inside the docker network. Ollama (phase 2) must
+      # likewise bind to localhost and never be published.
+      ansible.builtin.command: "{{ item }}"
+      loop:
+        - ufw default deny incoming
+        - ufw default allow outgoing
+      changed_when: false
+
+    - name: UFW allow SSH and HTTP(S) only
+      ansible.builtin.command: "ufw allow {{ item }}/tcp"
+      loop: ["22", "80", "443"]
+      register: ufw_allow
+      changed_when: "'Skipping' not in ufw_allow.stdout"
+
+    - name: Enable UFW
+      ansible.builtin.command: ufw --force enable
+      register: ufw_enable
+      changed_when: "'already enabled' not in ufw_enable.stdout"
+
+    - name: Enable and start fail2ban
+      ansible.builtin.service:
+        name: fail2ban
+        state: started
+        enabled: true
+
+    - name: Create swap file (OOM safety for Ollama on 8 GB RAM)
+      ansible.builtin.command: "fallocate -l {{ swap_size_mb }}M /swapfile"
+      args:
+        creates: /swapfile
+
+    - name: Secure swap file permissions
+      ansible.builtin.file:
+        path: /swapfile
+        mode: "0600"
+
+    - name: Activate swap
+      ansible.builtin.shell: |
+        grep -q '^/swapfile' /proc/swaps || (mkswap /swapfile && swapon /swapfile)
+      changed_when: false
+
+    - name: Persist swap in fstab
+      ansible.builtin.lineinfile:
+        path: /etc/fstab
+        line: "/swapfile none swap sw 0 0"
+        regexp: "^/swapfile"
+
+    - name: Create apt keyrings directory
+      ansible.builtin.file:
+        path: /etc/apt/keyrings
+        state: directory
+        mode: "0755"
+
+    - name: Add Docker GPG key
+      ansible.builtin.get_url:
+        url: https://download.docker.com/linux/ubuntu/gpg
+        dest: /etc/apt/keyrings/docker.asc
+        mode: "0644"
+
+    - name: Add Docker apt repository
+      ansible.builtin.apt_repository:
+        repo: "deb [signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu {{ ansible_distribution_release }} stable"
+        state: present
+
+    - name: Install Docker
+      ansible.builtin.apt:
+        name:
+          - docker-ce
+          - docker-ce-cli
+          - containerd.io
+          - docker-compose-plugin
+        state: present
+        update_cache: true
+
+    - name: Add brain user to docker group
+      ansible.builtin.user:
+        name: brain
+        groups: docker
+        append: true
+
+    - name: Clone or update the app repository
+      ansible.builtin.git:
+        repo: "{{ app_repo }}"
+        dest: "{{ app_dir }}"
+        version: main
+        force: true
+
+    - name: Write .env (secrets from vault)
+      ansible.builtin.template:
+        src: templates/env.j2
+        dest: "{{ app_dir }}/.env"
+        mode: "0600"
+
+    - name: Build and start the stack (app + Caddy)
+      ansible.builtin.command: docker compose up -d --build
+      args:
+        chdir: "{{ app_dir }}"
+      register: compose_up
+      changed_when: "'Built' in compose_up.stdout or 'Started' in compose_up.stdout or 'Recreated' in compose_up.stdout"
+
+    - name: Create brain config directory
+      ansible.builtin.file:
+        path: /etc/brain
+        state: directory
+        mode: "0755"
+
+    - name: Write age recipient PUBLIC key (private key stays offline!)
+      ansible.builtin.copy:
+        content: "{{ age_recipient }}\n"
+        dest: /etc/brain/age-recipient.txt
+        mode: "0644"
+
+    - name: Configure rclone for Backblaze B2
+      ansible.builtin.template:
+        src: templates/rclone.conf.j2
+        dest: /root/.config/rclone/rclone.conf
+        mode: "0600"
+
+    - name: Install backup script
+      ansible.builtin.copy:
+        src: "{{ app_dir }}/scripts/backup.sh"
+        remote_src: true
+        dest: /usr/local/sbin/brain-backup.sh
+        mode: "0755"
+
+    - name: Hourly encrypted backup to Backblaze B2
+      ansible.builtin.cron:
+        name: brain hourly backup
+        minute: "{{ backup_cron_minute }}"
+        job: "DATABASE_PATH=/data/brain.db /usr/local/sbin/brain-backup.sh >> /var/log/brain-backup.log 2>&1"
+
+    - name: Wait for the app to become healthy (via Caddy)
+      ansible.builtin.uri:
+        url: "https://127.0.0.1/health"
+        method: GET
+        validate_certs: false
+        headers:
+          Host: "{{ domain }}"
+        status_code: 200
+      register: health
+      retries: 15
+      delay: 4
+      until: health.status == 200
+
+  handlers:
+    - name: restart ssh
+      ansible.builtin.service:
+        name: ssh
+        state: restarted
