@@ -22,7 +22,7 @@
   vars:
     app_dir: /opt/brain
     app_repo: "https://github.com/forceofseth/brain.git"
-    domain: "brain.lukaskefer.dev"
+    domain: "brain.lukaskiefer.dev"
     swap_size_mb: 4096
     backup_cron_minute: "7"
     # Required vars in secrets.yml (gitignored, ansible-vault encrypted):

@@ -26,7 +26,7 @@ iPhone                    Mac                    Any browser
               │ Docker, Ubuntu 24.04                        │
               │                                             │
               │  Caddy ── HTTPS (Let's Encrypt),            │
-              │         brain.lukaskefer.dev (.dev = HSTS)  │
+              │         brain.lukaskiefer.dev (.dev = HSTS)  │
               │                                             │
               │  Rust/Axum backend                          │
               │   ├── REST API + token-auth middleware      │

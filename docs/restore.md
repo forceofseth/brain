@@ -33,7 +33,7 @@ cp brain.db /var/lib/docker/volumes/brain_brain-data/_data/brain.db  # or your d
 docker compose up -d
 
 # 4. Verify:
-curl -H "Authorization: Bearer $BRAIN_TOKEN" https://brain.lukaskefer.dev/notes
+curl -H "Authorization: Bearer $BRAIN_TOKEN" https://brain.lukaskiefer.dev/notes
 ```
 
 ## Restore drill (quarterly)
@@ -50,7 +50,7 @@ Once a quarter:
 ## Rebuild after compromise (spec section 10)
 
 1. Destroy the VPS, provision a fresh one (never "clean up" a compromised host).
-2. Update the Porkbun A record for `brain.lukaskefer.dev` to the new IP.
+2. Update the Porkbun A record for `brain.lukaskiefer.dev` to the new IP.
 3. Run the Ansible playbook (`ansible/provision.yml`).
 4. Restore the database as above.
 5. Rotate the app token everywhere (Shortcut, CLI, browser).

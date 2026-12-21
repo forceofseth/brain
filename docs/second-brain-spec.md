@@ -1,6 +1,6 @@
 # Second Brain — Project Specification
 
-*Version 0.4.3 — Handy direct-to-app capture researched and parked (v0.4.3, section 6 item 8): Handy webhook paste target POSTs transcriptions straight to the app; open checks: auth header support + second hotkey. VPS: netcup 8 GB (v0.4.2, 7B constraint, upgrade path). Backups: hourly age-encrypted → B2, 7-day rotation (v0.4.1). Setup via Ansible. AI text cleanup in phase 2. Categorization timing OPEN. A2 date extraction phase 2. Private/work: option A. Tech stack: Rust + SolidJS/TS/Vite. Weekly review DEFERRED. Daily nudge (4.6). Reminders direct at capture (4.5). App address: brain.lukaskefer.dev (Porkbun). See `research/` notes.*
+*Version 0.4.3 — Handy direct-to-app capture researched and parked (v0.4.3, section 6 item 8): Handy webhook paste target POSTs transcriptions straight to the app; open checks: auth header support + second hotkey. VPS: netcup 8 GB (v0.4.2, 7B constraint, upgrade path). Backups: hourly age-encrypted → B2, 7-day rotation (v0.4.1). Setup via Ansible. AI text cleanup in phase 2. Categorization timing OPEN. A2 date extraction phase 2. Private/work: option A. Tech stack: Rust + SolidJS/TS/Vite. Weekly review DEFERRED. Daily nudge (4.6). Reminders direct at capture (4.5). App address: brain.lukaskiefer.dev (Porkbun). See `research/` notes.*
 
 ## 1. Vision
 
@@ -27,7 +27,7 @@ Explicitly **not** Obsidian — own tooling, own storage, no lock-in.
 | Phase 2 priorities | **Confirmed by user**: share-sheet capture, email-to-inbox, OCR capture, ask-your-brain (RAG chat), related-notes sidebar; **date extraction moved to phase 2 (v0.4.0)** |
 | Tech stack | **Backend: Rust** (user preference, v0.3.6 — validated): **Axum** + **SQLx** (SQLite) + **reqwest / ollama-rs** (Ollama HTTP API) + **fastembed / sqlite-vec** (embeddings, phase 2) + tokio cron; single static binary. **Frontend: SolidJS + TypeScript + Vite SPA** (user preference, v0.3.7) — built to static files in a Docker multi-stage build, served by Axum (`ServeDir`), same-origin JSON API; Askama dropped (no SSR needed for an auth-gated personal app; SolidStart in maintenance mode as of Solid 2.0). Auth token in localStorage → `Authorization` header (XSS trade-off accepted for personal app; httpOnly cookie optional later). Caveat: phase-3 fine-tuning tooling is Python-centric — separate side script, never in the backend |
 | Expected cost | **~€8.63/month: netcup VPS Lite 2 G12.5s — 4 shared vCores, 8 GB RAM, 160 GB SSD (chosen v0.4.2; 3-month min. contract; upgrade path exists)**. Constraint: 7B quantized LLM + 2–4 GB swap. Domain: own (€0). STT: €0. Backups (B2): ~€0–5/month |
-| Domain | **`brain.lukaskefer.dev`** (registrar: **Porkbun** — includes free WHOIS privacy; spelling confirmed by user). Subdomain A-record → VPS IP; `DOMAIN` in `.env`; Caddy auto-HTTPS. `.dev` TLD is HSTS-preloaded (browsers require HTTPS) — aligns with the Caddy setup; port 80 stays open for Let's Encrypt validation. Stable across VPS rebuilds: only the DNS record changes, Shortcut/CLI configs keep working. Free fallback if ever needed: `https://<ip>.sslip.io` |
+| Domain | **`brain.lukaskiefer.dev`** (registrar: **Porkbun** — includes free WHOIS privacy; spelling confirmed by user). Subdomain A-record → VPS IP; `DOMAIN` in `.env`; Caddy auto-HTTPS. `.dev` TLD is HSTS-preloaded (browsers require HTTPS) — aligns with the Caddy setup; port 80 stays open for Let's Encrypt validation. Stable across VPS rebuilds: only the DNS record changes, Shortcut/CLI configs keep working. Free fallback if ever needed: `https://<ip>.sslip.io` |
 
 ## 3. Architecture
 
@@ -109,8 +109,8 @@ Tables (sketch):
 - Reminder = note with `type: reminder` + `due` field + `status` (`pending` → `done`).
 - **Phase 2 delivery**: VPS cron scans due `pending` reminders → publishes to **ntfy.sh** topic (token-protected) → ntfy iOS app shows the notification.
 - **Ticking off from the notification** — two flows:
-  1. **Tap → web UI (primary, robust)**: notification carries a `view` action / click URL → opens `https://brain.lukaskefer.dev/notes/{id}` → **Done** button in the web UI → `POST /notes/{id}/done`. Works identically on iOS and Android; no token stored at ntfy.
-  2. **"Done" HTTP action button (convenience)**: ntfy `http` action → `POST https://brain.lukaskefer.dev/notes/{id}/done` with a **dedicated low-privilege done-token**. Android: button directly in the notification. iOS: supported but less polished. Privacy note: with hosted ntfy.sh the token is stored on ntfy's servers — acceptable for a scoped done-token; self-host ntfy later if unwanted.
+  1. **Tap → web UI (primary, robust)**: notification carries a `view` action / click URL → opens `https://brain.lukaskiefer.dev/notes/{id}` → **Done** button in the web UI → `POST /notes/{id}/done`. Works identically on iOS and Android; no token stored at ntfy.
+  2. **"Done" HTTP action button (convenience)**: ntfy `http` action → `POST https://brain.lukaskiefer.dev/notes/{id}/done` with a **dedicated low-privilege done-token**. Android: button directly in the notification. iOS: supported but less polished. Privacy note: with hosted ntfy.sh the token is stored on ntfy's servers — acceptable for a scoped done-token; self-host ntfy later if unwanted.
 - `POST /notes/{id}/done` — sets `status` → `done`; cron skips done reminders.
 - Known iOS caveat: ntfy delivery on iPhone can be delayed by iOS background-execution limits (platform constraint, not an ntfy bug); for time-critical alerts see the phase-3 native app (APNs).
 
@@ -243,7 +243,7 @@ Threat model: someone breaks into the VPS to **read or delete notes**, or **abus
 ### If compromised anyway — rebuild runbook (`docs/rebuild.md`)
 
 1. Destroy the VPS, provision a fresh one (immutable infrastructure mindset — never "clean up" a compromised host)
-2. Update the A record for `brain.lukaskefer.dev` at Porkbun to the new IP (Shortcut/CLI configs keep working unchanged)
+2. Update the A record for `brain.lukaskiefer.dev` at Porkbun to the new IP (Shortcut/CLI configs keep working unchanged)
 3. Run the Ansible playbook (P0 hardening included)
 4. Restore data from section 9 backups (download from B2, decrypt with the offline age private key)
 5. Rotate the app token everywhere (Shortcut, CLI configs)
