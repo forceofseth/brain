@@ -204,6 +204,15 @@
         dest: "{{ app_dir }}/.env"
         mode: "0600"
 
+    - name: Ensure data volume ownership matches app user (UID/GID 10001)
+      # The app container runs as non-root (Dockerfile USER brain, 10001:10001).
+      # Existing volumes created under the old root container need a one-time chown.
+      ansible.builtin.shell: |
+        if [ -d /var/lib/docker/volumes/brain_brain-data/_data ]; then
+          chown -R 10001:10001 /var/lib/docker/volumes/brain_brain-data/_data
+        fi
+      changed_when: false
+
     - name: Build and start the stack (app + Caddy)
       ansible.builtin.command: docker compose up -d --build
       args:
