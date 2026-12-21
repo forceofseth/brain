@@ -51,6 +51,7 @@
           - age
           - sqlite3
           - ca-certificates
+          - python3-debian
         state: present
 
     - name: Enable automatic security updates
