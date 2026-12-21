@@ -6,3 +6,5 @@
 .DS_Store
 node_modules/
 dist/
+ansible/secrets.yml
+ansible/inventory.ini

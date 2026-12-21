@@ -2,9 +2,14 @@
 # Provision, harden and deploy the brain server (netcup VPS, Ubuntu 24.04 LTS).
 #
 # Usage (from your Mac, after ordering the server):
-#   1. cp inventory.ini.example inventory.ini   # fill in server IP
-#   2. Create secrets.yml with ansible-vault (see vars below)
-#   3. ansible-playbook -i inventory.ini provision.yml --ask-vault-pass
+#   1. Create ansible/inventory.ini (see inventory.ini.example)
+#   2. Create ansible/secrets.yml (gitignored) with the vars listed below,
+#      then encrypt it: ansible-vault encrypt ansible/secrets.yml
+#   3. ansible-playbook -i ansible/inventory.ini ansible/provision.yml \
+#        --vault-password-file <file> [--skip-tags backup]
+#
+# Backups are tagged [backup] — skip them until Backblaze B2 is configured:
+#   --skip-tags backup
 #
 # Idempotent: safe to re-run for updates and for the rebuild runbook.
 # Uses only ansible.builtin modules — no extra collections required.
@@ -12,17 +17,19 @@
 - name: Provision brain server
   hosts: brain
   become: true
+  vars_files:
+    - secrets.yml
   vars:
     app_dir: /opt/brain
     app_repo: "https://github.com/forceofseth/brain.git"
     domain: "brain.lukaskefer.dev"
     swap_size_mb: 4096
     backup_cron_minute: "7"
-    # Secrets — define these in an ansible-vault encrypted secrets.yml:
+    # Required vars in secrets.yml (gitignored, ansible-vault encrypted):
     #   ssh_public_key: "ssh-ed25519 AAAA... you@mac"
     #   brain_token: "<openssl rand -hex 32>"
     #   age_recipient: "age1..."          # PUBLIC key only; private key stays offline
-    #   b2_account_id: "..."
+    #   b2_account_id: "..."              # only needed when backups are enabled
     #   b2_application_key: "..."
     #   b2_bucket: "brain-backups"
 
@@ -194,18 +201,21 @@
         path: /etc/brain
         state: directory
         mode: "0755"
+      tags: [backup]
 
     - name: Write age recipient PUBLIC key (private key stays offline!)
       ansible.builtin.copy:
         content: "{{ age_recipient }}\n"
         dest: /etc/brain/age-recipient.txt
         mode: "0644"
+      tags: [backup]
 
     - name: Configure rclone for Backblaze B2
       ansible.builtin.template:
         src: templates/rclone.conf.j2
         dest: /root/.config/rclone/rclone.conf
         mode: "0600"
+      tags: [backup]
 
     - name: Install backup script
       ansible.builtin.copy:
@@ -213,12 +223,14 @@
         remote_src: true
         dest: /usr/local/sbin/brain-backup.sh
         mode: "0755"
+      tags: [backup]
 
     - name: Hourly encrypted backup to Backblaze B2
       ansible.builtin.cron:
         name: brain hourly backup
         minute: "{{ backup_cron_minute }}"
         job: "DATABASE_PATH=/data/brain.db /usr/local/sbin/brain-backup.sh >> /var/log/brain-backup.log 2>&1"
+      tags: [backup]
 
     - name: Wait for the app to become healthy (via Caddy)
       ansible.builtin.uri:
