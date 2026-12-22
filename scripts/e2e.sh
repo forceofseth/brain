@@ -18,7 +18,7 @@ code=$(curl -s -o /dev/null -w "%{http_code}" -X POST "$BASE_URL/notes" \
 
 echo "== capture a note =="
 resp=$(curl -sf -X POST "$BASE_URL/notes" -H "$AUTH" -H "$JSON" \
-  -d '{"content":"e2e note","source":"e2e","space":"personal","tags":["e2e"]}')
+  -d '{"content":"e2e note","source":"e2e","space":"personal","categories":["e2e"]}')
 id=$(echo "$resp" | grep -o '"id":"[^"]*"' | head -1 | cut -d'"' -f4)
 [ -n "$id" ] || { echo "FAIL: no id in response: $resp"; exit 1; }
 echo "created note $id"
@@ -31,8 +31,12 @@ curl -sf "$BASE_URL/notes?space=work" -H "$AUTH" | grep -q "$id" && { echo "FAIL
 
 echo "== edit the note =="
 curl -sf -X PATCH "$BASE_URL/notes/$id" -H "$AUTH" -H "$JSON" \
-  -d '{"status":"categorized","category":"E2E"}' | grep -q '"status":"categorized"' \
+  -d '{"status":"categorized","categories":["E2E"]}' | grep -q '"status":"categorized"' \
   || { echo "FAIL: patch did not apply"; exit 1; }
+
+echo "== categories endpoint lists the category =="
+curl -sf "$BASE_URL/categories" -H "$AUTH" | grep -q '"name":"E2E"' \
+  || { echo "FAIL: category missing from /categories"; exit 1; }
 
 echo "== delete the note =="
 curl -sf -X DELETE "$BASE_URL/notes/$id" -H "$AUTH" -o /dev/null

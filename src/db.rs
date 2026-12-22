@@ -13,11 +13,46 @@ pub async fn connect_and_init(path: &str) -> Result<SqlitePool, sqlx::Error> {
     Ok(pool)
 }
 
-/// Create tables if they don't exist and enable WAL mode (persisted in the DB file).
+/// Initialize the schema. Idempotent: migrates the legacy slice-1 shape
+/// (single `category` column + tags/note_tags tables) to the unified
+/// multi-category model (v0.5.0), then creates tables if they don't exist.
+/// Safe on fresh DBs, legacy DBs, and restored old backups.
 pub async fn init(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     sqlx::query("PRAGMA journal_mode = WAL;")
         .execute(pool)
         .await?;
+
+    // --- Legacy migration (slice 1 -> v0.5.0) -------------------------------
+    // Legacy DBs have a `tags` table; rename the label machinery to
+    // categories/note_categories and drop the single `category` column.
+    // Legacy single-category values are dropped (none exist in practice:
+    // every captured note had category NULL).
+    let legacy_tags: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='tags'")
+            .fetch_one(pool)
+            .await?;
+    if legacy_tags > 0 {
+        sqlx::query("ALTER TABLE tags RENAME TO categories")
+            .execute(pool)
+            .await?;
+        sqlx::query("ALTER TABLE note_tags RENAME TO note_categories")
+            .execute(pool)
+            .await?;
+        sqlx::query("ALTER TABLE note_categories RENAME COLUMN tag_id TO category_id")
+            .execute(pool)
+            .await?;
+    }
+    let legacy_column: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM pragma_table_info('notes') WHERE name='category'")
+            .fetch_one(pool)
+            .await?;
+    if legacy_column > 0 {
+        sqlx::query("ALTER TABLE notes DROP COLUMN category")
+            .execute(pool)
+            .await?;
+    }
+
+    // --- Current schema ------------------------------------------------------
     sqlx::query(
         r#"CREATE TABLE IF NOT EXISTS notes (
             id TEXT PRIMARY KEY,
@@ -27,7 +62,6 @@ pub async fn init(pool: &SqlitePool) -> Result<(), sqlx::Error> {
             status TEXT NOT NULL DEFAULT 'inbox',
             note_type TEXT NOT NULL DEFAULT 'note',
             due TEXT,
-            category TEXT,
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL
         )"#,
@@ -35,7 +69,7 @@ pub async fn init(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     .execute(pool)
     .await?;
     sqlx::query(
-        r#"CREATE TABLE IF NOT EXISTS tags (
+        r#"CREATE TABLE IF NOT EXISTS categories (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             name TEXT NOT NULL UNIQUE
         )"#,
@@ -43,10 +77,10 @@ pub async fn init(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     .execute(pool)
     .await?;
     sqlx::query(
-        r#"CREATE TABLE IF NOT EXISTS note_tags (
+        r#"CREATE TABLE IF NOT EXISTS note_categories (
             note_id TEXT NOT NULL,
-            tag_id INTEGER NOT NULL,
-            PRIMARY KEY (note_id, tag_id)
+            category_id INTEGER NOT NULL,
+            PRIMARY KEY (note_id, category_id)
         )"#,
     )
     .execute(pool)
@@ -54,28 +88,28 @@ pub async fn init(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     Ok(())
 }
 
-/// Replace a note's tags with the given list (creates missing tags).
-pub async fn set_tags(
+/// Replace a note's categories with the given list (creates missing categories).
+pub async fn set_categories(
     pool: &SqlitePool,
     note_id: &str,
-    tags: &[String],
+    categories: &[String],
 ) -> Result<(), sqlx::Error> {
-    sqlx::query("DELETE FROM note_tags WHERE note_id = ?")
+    sqlx::query("DELETE FROM note_categories WHERE note_id = ?")
         .bind(note_id)
         .execute(pool)
         .await?;
-    for tag in tags {
-        let name = tag.trim();
+    for category in categories {
+        let name = category.trim();
         if name.is_empty() {
             continue;
         }
-        sqlx::query("INSERT INTO tags (name) VALUES (?) ON CONFLICT(name) DO NOTHING")
+        sqlx::query("INSERT INTO categories (name) VALUES (?) ON CONFLICT(name) DO NOTHING")
             .bind(name)
             .execute(pool)
             .await?;
         sqlx::query(
-            "INSERT OR IGNORE INTO note_tags (note_id, tag_id)
-             SELECT ?, id FROM tags WHERE name = ?",
+            "INSERT OR IGNORE INTO note_categories (note_id, category_id)
+             SELECT ?, id FROM categories WHERE name = ?",
         )
         .bind(note_id)
         .bind(name)
@@ -85,18 +119,37 @@ pub async fn set_tags(
     Ok(())
 }
 
-/// All tag names of a note, sorted alphabetically.
-pub async fn tags_for(pool: &SqlitePool, note_id: &str) -> Result<Vec<String>, sqlx::Error> {
+/// All category names of a note, sorted alphabetically.
+pub async fn categories_for(pool: &SqlitePool, note_id: &str) -> Result<Vec<String>, sqlx::Error> {
     let rows = sqlx::query_as::<_, (String,)>(
-        "SELECT t.name FROM tags t
-         JOIN note_tags nt ON nt.tag_id = t.id
-         WHERE nt.note_id = ?
-         ORDER BY t.name",
+        "SELECT c.name FROM categories c
+         JOIN note_categories nc ON nc.category_id = c.id
+         WHERE nc.note_id = ?
+         ORDER BY c.name",
     )
     .bind(note_id)
     .fetch_all(pool)
     .await?;
     Ok(rows.into_iter().map(|r| r.0).collect())
+}
+
+/// All categories with note counts, optionally restricted to one space.
+pub async fn list_categories(
+    pool: &SqlitePool,
+    space: Option<&str>,
+) -> Result<Vec<(String, i64)>, sqlx::Error> {
+    let rows = sqlx::query_as::<_, (String, i64)>(
+        "SELECT c.name, COUNT(n.id) FROM categories c
+         LEFT JOIN note_categories nc ON nc.category_id = c.id
+         LEFT JOIN notes n ON n.id = nc.note_id AND (? IS NULL OR n.space = ?)
+         GROUP BY c.id
+         ORDER BY c.name",
+    )
+    .bind(space)
+    .bind(space)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
 }
 
 /// Fetch a single note by id.

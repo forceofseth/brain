@@ -12,17 +12,23 @@ pub struct Note {
     #[serde(rename = "type")]
     pub note_type: String,
     pub due: Option<String>,
-    pub category: Option<String>,
     pub created_at: String,
     pub updated_at: String,
 }
 
-/// Single-note response: the note plus its tags.
+/// Note response: the note plus its categories.
 #[derive(Debug, Serialize)]
-pub struct NoteWithTags {
+pub struct NoteWithCategories {
     #[serde(flatten)]
     pub note: Note,
-    pub tags: Vec<String>,
+    pub categories: Vec<String>,
+}
+
+/// A category with its note count (GET /categories item).
+#[derive(Debug, Serialize)]
+pub struct CategoryCount {
+    pub name: String,
+    pub count: i64,
 }
 
 fn default_source() -> String {
@@ -47,25 +53,30 @@ pub struct CreateNote {
     pub note_type: String,
     pub due: Option<String>,
     #[serde(default)]
-    pub tags: Vec<String>,
+    pub categories: Vec<String>,
 }
 
 /// PATCH /notes/{id} payload. Absent fields keep their current value.
-/// (Clearing category/due back to null is not supported in slice 1.)
+/// (Clearing due back to null is not supported yet.)
 #[derive(Debug, Deserialize)]
 pub struct UpdateNote {
     pub content: Option<String>,
     pub space: Option<String>,
     pub status: Option<String>,
-    pub category: Option<String>,
     pub due: Option<String>,
-    pub tags: Option<Vec<String>>,
+    pub categories: Option<Vec<String>>,
 }
 
 /// GET /notes query filters.
 #[derive(Debug, Deserialize, Default)]
 pub struct ListQuery {
     pub status: Option<String>,
+    pub space: Option<String>,
+}
+
+/// GET /categories query filter.
+#[derive(Debug, Deserialize, Default)]
+pub struct CategoriesQuery {
     pub space: Option<String>,
 }
 

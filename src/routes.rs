@@ -9,8 +9,8 @@ use uuid::Uuid;
 use crate::{
     db,
     models::{
-        validate_space, validate_status, validate_type, CreateNote, ListQuery, Note, NoteWithTags,
-        UpdateNote,
+        validate_space, validate_status, validate_type, CategoriesQuery, CategoryCount, CreateNote,
+        ListQuery, Note, NoteWithCategories, UpdateNote,
     },
     AppState,
 };
@@ -38,7 +38,7 @@ pub async fn health() -> &'static str {
 pub async fn create_note(
     State(state): State<AppState>,
     Json(payload): Json<CreateNote>,
-) -> Result<(StatusCode, Json<NoteWithTags>), ApiError> {
+) -> Result<(StatusCode, Json<NoteWithCategories>), ApiError> {
     if payload.content.trim().is_empty() {
         return Err(bad_request("content must not be empty"));
     }
@@ -56,8 +56,8 @@ pub async fn create_note(
     let now = Utc::now().to_rfc3339();
     let note = sqlx::query_as::<_, Note>(
         r#"INSERT INTO notes
-           (id, content, source, space, status, note_type, due, category, created_at, updated_at)
-           VALUES (?, ?, ?, ?, 'inbox', ?, ?, NULL, ?, ?)
+           (id, content, source, space, status, note_type, due, created_at, updated_at)
+           VALUES (?, ?, ?, ?, 'inbox', ?, ?, ?, ?)
            RETURNING *"#,
     )
     .bind(&id)
@@ -72,19 +72,23 @@ pub async fn create_note(
     .await
     .map_err(internal)?;
 
-    db::set_tags(&state.pool, &id, &payload.tags)
+    db::set_categories(&state.pool, &id, &payload.categories)
         .await
         .map_err(internal)?;
-    let tags = db::tags_for(&state.pool, &id).await.map_err(internal)?;
-
-    Ok((StatusCode::CREATED, Json(NoteWithTags { note, tags })))
+    let categories = db::categories_for(&state.pool, &id)
+        .await
+        .map_err(internal)?;
+    Ok((
+        StatusCode::CREATED,
+        Json(NoteWithCategories { note, categories }),
+    ))
 }
 
-/// GET /notes?status=&space= — list notes, newest first.
+/// GET /notes?status=&space= — list notes, newest first, with categories.
 pub async fn list_notes(
     State(state): State<AppState>,
     Query(q): Query<ListQuery>,
-) -> Result<Json<Vec<Note>>, ApiError> {
+) -> Result<Json<Vec<NoteWithCategories>>, ApiError> {
     let mut sql = String::from("SELECT * FROM notes WHERE 1=1");
     if q.status.is_some() {
         sql.push_str(" AND status = ?");
@@ -102,20 +106,31 @@ pub async fn list_notes(
         query = query.bind(s);
     }
     let notes = query.fetch_all(&state.pool).await.map_err(internal)?;
-    Ok(Json(notes))
+
+    // Personal scale: one categories query per note is fine (N+1 by design).
+    let mut out = Vec::with_capacity(notes.len());
+    for note in notes {
+        let categories = db::categories_for(&state.pool, &note.id)
+            .await
+            .map_err(internal)?;
+        out.push(NoteWithCategories { note, categories });
+    }
+    Ok(Json(out))
 }
 
-/// GET /notes/{id} — single note with tags.
+/// GET /notes/{id} — single note with categories.
 pub async fn get_note(
     State(state): State<AppState>,
     Path(id): Path<String>,
-) -> Result<Json<NoteWithTags>, ApiError> {
+) -> Result<Json<NoteWithCategories>, ApiError> {
     let note = db::find_note(&state.pool, &id)
         .await
         .map_err(internal)?
         .ok_or((StatusCode::NOT_FOUND, "note not found".to_string()))?;
-    let tags = db::tags_for(&state.pool, &id).await.map_err(internal)?;
-    Ok(Json(NoteWithTags { note, tags }))
+    let categories = db::categories_for(&state.pool, &id)
+        .await
+        .map_err(internal)?;
+    Ok(Json(NoteWithCategories { note, categories }))
 }
 
 /// PATCH /notes/{id} — edit a note. Absent fields keep their values.
@@ -123,7 +138,7 @@ pub async fn update_note(
     State(state): State<AppState>,
     Path(id): Path<String>,
     Json(payload): Json<UpdateNote>,
-) -> Result<Json<NoteWithTags>, ApiError> {
+) -> Result<Json<NoteWithCategories>, ApiError> {
     let existing = db::find_note(&state.pool, &id)
         .await
         .map_err(internal)?
@@ -141,20 +156,18 @@ pub async fn update_note(
     if !validate_status(&status) {
         return Err(bad_request("status must be 'inbox' or 'categorized'"));
     }
-    let category = payload.category.or(existing.category);
     let due = payload.due.or(existing.due);
     let now = Utc::now().to_rfc3339();
 
     let note = sqlx::query_as::<_, Note>(
         r#"UPDATE notes
-           SET content = ?, space = ?, status = ?, category = ?, due = ?, updated_at = ?
+           SET content = ?, space = ?, status = ?, due = ?, updated_at = ?
            WHERE id = ?
            RETURNING *"#,
     )
     .bind(&content)
     .bind(&space)
     .bind(&status)
-    .bind(&category)
     .bind(&due)
     .bind(&now)
     .bind(&id)
@@ -162,21 +175,23 @@ pub async fn update_note(
     .await
     .map_err(internal)?;
 
-    if let Some(tags) = &payload.tags {
-        db::set_tags(&state.pool, &id, tags)
+    if let Some(categories) = &payload.categories {
+        db::set_categories(&state.pool, &id, categories)
             .await
             .map_err(internal)?;
     }
-    let tags = db::tags_for(&state.pool, &id).await.map_err(internal)?;
-    Ok(Json(NoteWithTags { note, tags }))
+    let categories = db::categories_for(&state.pool, &id)
+        .await
+        .map_err(internal)?;
+    Ok(Json(NoteWithCategories { note, categories }))
 }
 
-/// DELETE /notes/{id} — remove a note and its tag links.
+/// DELETE /notes/{id} — remove a note and its category links.
 pub async fn delete_note(
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<StatusCode, ApiError> {
-    sqlx::query("DELETE FROM note_tags WHERE note_id = ?")
+    sqlx::query("DELETE FROM note_categories WHERE note_id = ?")
         .bind(&id)
         .execute(&state.pool)
         .await
@@ -190,4 +205,24 @@ pub async fn delete_note(
         return Err((StatusCode::NOT_FOUND, "note not found".to_string()));
     }
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// GET /categories?space= — all categories with note counts.
+pub async fn list_categories(
+    State(state): State<AppState>,
+    Query(q): Query<CategoriesQuery>,
+) -> Result<Json<Vec<CategoryCount>>, ApiError> {
+    if let Some(s) = &q.space {
+        if !validate_space(s) {
+            return Err(bad_request("space must be 'personal' or 'work'"));
+        }
+    }
+    let rows = db::list_categories(&state.pool, q.space.as_deref())
+        .await
+        .map_err(internal)?;
+    Ok(Json(
+        rows.into_iter()
+            .map(|(name, count)| CategoryCount { name, count })
+            .collect(),
+    ))
 }

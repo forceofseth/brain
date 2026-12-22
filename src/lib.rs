@@ -31,6 +31,7 @@ pub fn build_app(state: AppState) -> Router {
                 .patch(routes::update_note)
                 .delete(routes::delete_note),
         )
+        .route("/categories", get(routes::list_categories))
         .layer(middleware::from_fn_with_state(
             state.clone(),
             auth::require_token,

@@ -44,7 +44,7 @@ TOKEN=...  # from .env
 # capture a note
 curl -X POST http://127.0.0.1:8080/notes \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d '{"content":"hello brain","source":"cli","space":"personal","tags":["test"]}'
+  -d '{"content":"hello brain","source":"cli","space":"personal","categories":["test"]}'
 
 # capture a reminder (due required)
 curl -X POST http://127.0.0.1:8080/notes \
