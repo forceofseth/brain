@@ -4,6 +4,9 @@
 # API and the static PWA (STATIC_DIR).
 
 FROM node:22-bookworm-slim AS web-builder
+# npm 10 (bundled with node:22) intermittently crashes with
+# "Exit handler never called!" on CI BuildKit — upgrade it first.
+RUN npm install -g npm@latest
 WORKDIR /web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
