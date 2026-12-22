@@ -282,6 +282,13 @@
         mode: "0644"
       tags: [backup]
 
+    - name: Create rclone config directory
+      ansible.builtin.file:
+        path: /root/.config/rclone
+        state: directory
+        mode: "0700"
+      tags: [backup]
+
     - name: Configure rclone for Exoscale SOS
       ansible.builtin.template:
         src: templates/rclone.conf.j2
