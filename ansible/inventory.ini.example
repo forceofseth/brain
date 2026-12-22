@@ -1,5 +1,9 @@
 [brain]
 # Replace with your netcup server IP after ordering.
-# Root login is used only for the initial provisioning; the playbook
+# Root login is used only for the INITIAL provisioning; the playbook
 # creates the 'brain' sudo user and disables root/password SSH afterwards.
 brain-server ansible_host=YOUR_SERVER_IP ansible_user=root ansible_ssh_private_key_file=~/.ssh/netcup_secondbrain
+
+# For RE-RUNS (idempotent updates, rebuild runbook) after provisioning,
+# root login is disabled — use the brain user instead:
+# brain-server ansible_host=YOUR_SERVER_IP ansible_user=brain ansible_ssh_private_key_file=~/.ssh/netcup_secondbrain

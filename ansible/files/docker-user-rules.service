@@ -1,0 +1,18 @@
+[Unit]
+Description=Restrict Docker-published ports via DOCKER-USER (UFW bypass guard)
+# Docker recreates its chains on daemon start; run after it, and re-run
+# whenever docker restarts (PartOf propagates stop/restart).
+After=docker.service
+Wants=docker.service
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/docker-user-rules.sh
+# A docker restart flushes DOCKER-USER, which also removes fail2ban's
+# caddy-401 jail jumps — restart fail2ban so it re-creates them.
+ExecStartPost=/usr/bin/systemctl try-restart fail2ban.service
+
+[Install]
+WantedBy=multi-user.target

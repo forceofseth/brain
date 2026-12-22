@@ -1,4 +1,25 @@
 # Caddy automatically obtains and renews the Let's Encrypt certificate for $DOMAIN.
 {$DOMAIN} {
+	# Access log for the fail2ban "caddy-401" jail (rate-limits bearer-token
+	# brute force against the app). Written into the caddy-data volume; on the
+	# host it appears at /var/lib/docker/volumes/brain_caddy-data/_data/access.log
+	# (that is the logpath the jail watches).
+	log {
+		output file /data/access.log {
+			roll_size 10mb
+			roll_keep 5
+		}
+	}
+
+	# Security headers. HSTS deliberately WITHOUT includeSubDomains: other
+	# subdomains of lukaskiefer.dev may not be HTTPS-ready. CSP is intentionally
+	# not set yet — define it when the SPA frontend (slice 3) ships.
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+	}
+
 	reverse_proxy app:8080
 }

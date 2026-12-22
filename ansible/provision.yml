@@ -103,11 +103,21 @@
         - { regexp: "^#?PermitRootLogin", line: "PermitRootLogin no" }
       notify: restart ssh
 
+    - name: Remove root authorized_keys (leftover from initial provisioning)
+      # Root SSH login is disabled (PermitRootLogin no) and the same key stays
+      # valid for the brain user — removing the root copy eliminates the latent
+      # risk of root login becoming possible again via a future sshd change.
+      ansible.builtin.file:
+        path: /root/.ssh/authorized_keys
+        state: absent
+
     - name: UFW default policies
-      # NOTE: Docker-published ports bypass UFW (Docker manages iptables itself).
-      # That is why docker-compose.yml publishes ONLY Caddy (80/443) and exposes
-      # the app port solely inside the docker network. Ollama (phase 2) must
-      # likewise bind to localhost and never be published.
+      # NOTE: Docker-published IPv4 ports bypass UFW (DNAT in PREROUTING, then
+      # FORWARD — UFW's INPUT rules never see them). That is why
+      # docker-compose.yml publishes ONLY Caddy (80/443), why the app port is
+      # exposed solely inside the docker network, and why docker-user-rules
+      # (below) additionally guards the DOCKER-USER chain. Ollama (phase 2)
+      # must likewise bind to localhost and never be published.
       ansible.builtin.command: "{{ item }}"
       loop:
         - ufw default deny incoming
@@ -198,6 +208,34 @@
         version: main
         force: true
 
+    - name: Install docker-user-rules script (DOCKER-USER port guard)
+      # Restricts Docker-forwarded traffic to the actually published ports
+      # (80/443); everything else is dropped before reaching the DOCKER chain.
+      # Matches --ctorigdstport (pre-DNAT port) — see the script header.
+      ansible.builtin.copy:
+        src: "{{ app_dir }}/scripts/docker-user-rules.sh"
+        remote_src: true
+        dest: /usr/local/sbin/docker-user-rules.sh
+        mode: "0755"
+      notify: restart docker-user-rules
+
+    - name: Install docker-user-rules systemd unit
+      # After+PartOf=docker.service: re-applies the rules on every docker
+      # restart and restarts fail2ban afterwards (its DOCKER-USER jumps are
+      # flushed together with the chain).
+      ansible.builtin.copy:
+        src: files/docker-user-rules.service
+        dest: /etc/systemd/system/docker-user-rules.service
+        mode: "0644"
+      notify: restart docker-user-rules
+
+    - name: Enable and start docker-user-rules (applies rules now and on boot)
+      ansible.builtin.systemd_service:
+        name: docker-user-rules
+        enabled: true
+        state: started
+        daemon_reload: true
+
     - name: Write .env (secrets from vault)
       ansible.builtin.template:
         src: templates/env.j2
@@ -219,6 +257,14 @@
         chdir: "{{ app_dir }}"
       register: compose_up
       changed_when: "'Built' in compose_up.stdout or 'Started' in compose_up.stdout or 'Recreated' in compose_up.stdout"
+
+    - name: Reload Caddy to apply Caddyfile changes
+      # The Caddyfile is bind-mounted from the repo; `compose up` does not
+      # recreate the container for content-only changes, so reload explicitly.
+      # Also activates the access log (feeds the fail2ban caddy-401 jail) and
+      # the security headers. Idempotent: reload with unchanged config is a no-op.
+      ansible.builtin.command: docker exec brain-caddy-1 caddy reload --config /etc/caddy/Caddyfile
+      changed_when: false
 
     - name: Create brain config directory
       ansible.builtin.file:
@@ -269,6 +315,38 @@
       delay: 4
       until: health.status == 200
 
+    # --- fail2ban caddy-401 jail: rate-limit bearer-token brute force -------
+    # Placed after the health check so the Caddy access log exists (the health
+    # request is logged). Bans go into the DOCKER-USER chain because traffic
+    # to Docker-published ports is FORWARDed and never touches INPUT.
+
+    - name: Install fail2ban filter for Caddy 401s
+      ansible.builtin.copy:
+        src: files/caddy-401-filter.conf
+        dest: /etc/fail2ban/filter.d/caddy-401.conf
+        mode: "0644"
+      notify: restart fail2ban
+
+    - name: Install fail2ban jail for Caddy 401s (bans into DOCKER-USER)
+      ansible.builtin.template:
+        src: templates/caddy-401-jail.j2
+        dest: /etc/fail2ban/jail.d/caddy-401.local
+        mode: "0644"
+      notify: restart fail2ban
+
+    - name: Create fail2ban systemd override directory
+      ansible.builtin.file:
+        path: /etc/systemd/system/fail2ban.service.d
+        state: directory
+        mode: "0755"
+
+    - name: Order fail2ban after docker (caddy-401 jail needs the DOCKER-USER chain)
+      ansible.builtin.copy:
+        src: files/fail2ban-override.conf
+        dest: /etc/systemd/system/fail2ban.service.d/override.conf
+        mode: "0644"
+      notify: restart fail2ban
+
   handlers:
     - name: restart ssh service
       ansible.builtin.service:
@@ -281,3 +359,17 @@
         name: ssh.socket
         state: restarted
       listen: restart ssh
+
+    - name: restart docker-user-rules
+      ansible.builtin.systemd_service:
+        name: docker-user-rules
+        state: restarted
+        daemon_reload: true
+      listen: restart docker-user-rules
+
+    - name: restart fail2ban
+      ansible.builtin.systemd_service:
+        name: fail2ban
+        state: restarted
+        daemon_reload: true
+      listen: restart fail2ban

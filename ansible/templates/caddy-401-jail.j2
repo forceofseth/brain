@@ -1,0 +1,28 @@
+# Rate-limit the brain app's bearer-token endpoint: repeated HTTP 401s from
+# a single IP get that IP banned from the published ports (80/443).
+#
+# Bans MUST go into the DOCKER-USER chain: traffic to Docker-published ports
+# is FORWARDed and never passes through the INPUT chain, where fail2ban bans
+# by default. docker-user-rules.service re-creates these jumps whenever
+# docker restarts (ExecStartPost try-restart fail2ban).
+#
+# logpath note: the file lives in the caddy-data docker volume; the path
+# assumes the compose project name "brain" (app_dir /opt/brain).
+[caddy-401]
+enabled  = true
+backend  = polling
+filter   = caddy-401
+logpath  = /var/lib/docker/volumes/brain_caddy-data/_data/access.log
+# Never ban the server itself (local health checks, monitoring).
+# Uses an inline if-expression, not a jinja block tag: ansible trims the
+# newline after block tags (trim_blocks), which would glue the next line
+# onto this one.
+ignoreip = 127.0.0.1/8 ::1 {{ ansible_default_ipv4.address }}{{ " " ~ ansible_default_ipv6.address if ansible_default_ipv6.address is defined else "" }}
+maxretry = 10
+findtime = 10m
+bantime  = 1h
+# Ban into DOCKER-USER (see note above); only the published ports matter.
+banaction = iptables-multiport
+chain     = DOCKER-USER
+port      = 80,443
+protocol  = tcp
