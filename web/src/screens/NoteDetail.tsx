@@ -182,13 +182,13 @@ export default function NoteDetail() {
               when={!editing()}
               fallback={
                 <>
+                  <div class="detail-subtitle">{subtitle(n())}</div>
                   <input
                     class="detail-title-input"
                     value={editTitle()}
                     onInput={(e) => setEditTitle(e.currentTarget.value)}
                     placeholder="Title"
                   />
-                  <div class="detail-subtitle">{subtitle(n())}</div>
                   <textarea
                     class="detail-content-input"
                     value={editContent()}
@@ -204,10 +204,10 @@ export default function NoteDetail() {
                   </For>
                 </div>
               </Show>
+              <div class="detail-subtitle">{subtitle(n())}</div>
               <h1 class="detail-title" onClick={startEdit}>
                 {displayTitle(n())}
               </h1>
-              <div class="detail-subtitle">{subtitle(n())}</div>
               <div class="detail-content" onClick={startEdit}>
                 {n().content}
               </div>
