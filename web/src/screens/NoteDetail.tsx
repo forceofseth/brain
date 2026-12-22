@@ -160,6 +160,9 @@ export default function NoteDetail() {
                     <IconCalendar size={20} />
                   </button>
                 </Show>
+                <button class="icon-btn" onClick={remove} aria-label="Delete">
+                  <IconTrash size={20} />
+                </button>
                 <button class="icon-btn" onClick={openCategories} aria-label="Categories">
                   <IconTag size={20} />
                 </button>
@@ -170,9 +173,6 @@ export default function NoteDetail() {
                     aria-label="Save"
                   >
                     <IconCheck size={20} />
-                  </button>
-                  <button class="icon-btn" onClick={remove} aria-label="Delete">
-                    <IconTrash size={20} />
                   </button>
                 </Show>
               </div>
