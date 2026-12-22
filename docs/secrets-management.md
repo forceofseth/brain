@@ -97,7 +97,31 @@ Migration status (2026-12-22):
 5. **`BW_SESSION` is a password**: never store it in files or scripts,
    `bw lock` / `unset BW_SESSION` when done.
 
-## 7. Open decisions
+## 7. Daily usage (cheat sheet)
+
+```bash
+# ssh to the server — agent (re-load after reboot) or wrapper (always):
+bw get notes "brain-ssh-key" | ssh-add -     # once per boot
+ssh brain-server
+~/bin/brain-ssh 'sudo docker ps'             # vault -> temp key -> ssh -> delete
+
+# restore drill:
+cd ~/Documents/dev/brain && mise run restore
+
+# API token for curl:
+export BW_SESSION=$(cat ~/.bw-session)       # once per terminal
+TOKEN=$(bw get notes "brain-app-token")
+
+# ansible vault password (piped into the container, never touches disk):
+bw get notes "brain-vault-pass" | docker run --rm -i ... # see runbook/scripts
+
+# session hygiene:
+unset BW_SESSION; bw lock                    # when done
+# re-hand session to automation (me):
+printenv BW_SESSION > ~/.bw-session && chmod 600 ~/.bw-session
+```
+
+## 8. Open decisions
 
 - CD deploy key storage (with the GitHub Actions deployment workflow)
 - Whether `secrets.yml` is retired fully or kept as a deploy-time intermediate
