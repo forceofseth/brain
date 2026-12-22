@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
 pub struct Note {
     pub id: String,
+    pub title: String,
     pub content: String,
     pub source: String,
     pub status: String,
@@ -41,6 +42,8 @@ fn default_type() -> String {
 #[derive(Debug, Deserialize)]
 pub struct CreateNote {
     pub content: String,
+    #[serde(default)]
+    pub title: String,
     #[serde(default = "default_source")]
     pub source: String,
     #[serde(default = "default_type", rename = "type")]
@@ -54,6 +57,7 @@ pub struct CreateNote {
 /// (Clearing due back to null is not supported yet.)
 #[derive(Debug, Deserialize)]
 pub struct UpdateNote {
+    pub title: Option<String>,
     pub content: Option<String>,
     pub status: Option<String>,
     pub due: Option<String>,
@@ -64,10 +68,18 @@ pub struct UpdateNote {
 #[derive(Debug, Deserialize, Default)]
 pub struct ListQuery {
     pub status: Option<String>,
+    /// Comma-separated category names; a note matches if it has ANY of them.
+    pub categories: Option<String>,
+}
+
+/// GET /search query.
+#[derive(Debug, Deserialize)]
+pub struct SearchQuery {
+    pub q: String,
 }
 
 pub fn validate_status(s: &str) -> bool {
-    matches!(s, "inbox" | "categorized")
+    matches!(s, "inbox" | "overview" | "done")
 }
 
 pub fn validate_type(s: &str) -> bool {

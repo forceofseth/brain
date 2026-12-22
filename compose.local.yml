@@ -7,3 +7,7 @@ services:
   app:
     ports:
       - "8080:8080"
+    volumes:
+      # Serve the locally built frontend (mise run web-build) without
+      # rebuilding the image. Production bakes web/dist into the image.
+      - ./web/dist:/app/web/dist:ro

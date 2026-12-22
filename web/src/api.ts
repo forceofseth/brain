@@ -1,0 +1,75 @@
+import type {
+  CategoryCount,
+  CreateNotePayload,
+  Note,
+  UpdateNotePayload,
+} from './types';
+
+const TOKEN_KEY = 'brain-token';
+
+export const getToken = (): string => localStorage.getItem(TOKEN_KEY) ?? '';
+
+export function setToken(token: string): void {
+  if (token) {
+    localStorage.setItem(TOKEN_KEY, token);
+  } else {
+    localStorage.removeItem(TOKEN_KEY);
+  }
+}
+
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const resp = await fetch(path, {
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${getToken()}`,
+      ...(options.headers ?? {}),
+    },
+  });
+  if (resp.status === 401) {
+    setToken('');
+    window.location.assign('/login');
+    throw new ApiError(401, 'unauthorized');
+  }
+  if (!resp.ok) {
+    throw new ApiError(resp.status, await resp.text());
+  }
+  if (resp.status === 204) {
+    return undefined as T;
+  }
+  return (await resp.json()) as T;
+}
+
+export const api = {
+  listNotes: (status?: string, categories?: string[]): Promise<Note[]> => {
+    const params = new URLSearchParams();
+    if (status) params.set('status', status);
+    if (categories && categories.length > 0) {
+      params.set('categories', categories.join(','));
+    }
+    const qs = params.toString();
+    return request<Note[]>(`/notes${qs ? `?${qs}` : ''}`);
+  },
+  getNote: (id: string): Promise<Note> => request<Note>(`/notes/${id}`),
+  createNote: (payload: CreateNotePayload): Promise<Note> =>
+    request<Note>('/notes', { method: 'POST', body: JSON.stringify(payload) }),
+  updateNote: (id: string, payload: UpdateNotePayload): Promise<Note> =>
+    request<Note>(`/notes/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  deleteNote: (id: string): Promise<void> =>
+    request<void>(`/notes/${id}`, { method: 'DELETE' }),
+  listCategories: (): Promise<CategoryCount[]> =>
+    request<CategoryCount[]>('/categories'),
+  search: (q: string): Promise<Note[]> =>
+    request<Note[]>(`/search?q=${encodeURIComponent(q)}`),
+};

@@ -1,5 +1,15 @@
 # syntax=docker/dockerfile:1
-# Slice 1: backend only. The SolidJS frontend build stage is added in slice 3.
+# Slice 1+3: Rust API + SolidJS PWA in a single image.
+# The frontend is built in a node stage; the final image serves both the
+# API and the static PWA (STATIC_DIR).
+
+FROM node:22-bookworm-slim AS web-builder
+WORKDIR /web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci
+COPY web/ .
+RUN npm run build
+
 FROM rust:1-bookworm AS builder
 WORKDIR /app
 COPY Cargo.toml Cargo.lock ./
@@ -15,9 +25,11 @@ RUN apt-get update \
     && mkdir -p /data \
     && chown 10001:10001 /data
 COPY --from=builder /app/target/release/brain /usr/local/bin/brain
+COPY --from=web-builder /web/dist /app/web/dist
 # Run as non-root (spec section 10). UID/GID 10001 is fixed so the host can
 # chown the data volume deterministically (see ansible/provision.yml note).
 USER brain
 ENV DATABASE_PATH=/data/brain.db
+ENV STATIC_DIR=/app/web/dist
 EXPOSE 8080
 CMD ["brain"]

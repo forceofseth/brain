@@ -1,6 +1,7 @@
-//! brain — personal second-brain capture API.
+//! brain — personal second-brain capture API + PWA host.
 //!
 //! Slice 1: token-authenticated REST API over SQLite.
+//! Slice 3: serves the SolidJS PWA (web/dist) when STATIC_DIR is set.
 //! See docs/second-brain-spec.md for the full project specification.
 
 pub mod auth;
@@ -13,6 +14,7 @@ use axum::{
     routing::{get, post},
     Router,
 };
+use tower_http::services::{ServeDir, ServeFile};
 
 /// Shared application state.
 #[derive(Clone)]
@@ -21,7 +23,8 @@ pub struct AppState {
     pub token: std::sync::Arc<String>,
 }
 
-/// Build the HTTP app: public /health, token-protected /notes routes.
+/// Build the HTTP app: public /health, token-protected API routes,
+/// and (when STATIC_DIR is set) the SPA static files with index.html fallback.
 pub fn build_app(state: AppState) -> Router {
     let protected = Router::new()
         .route("/notes", post(routes::create_note).get(routes::list_notes))
@@ -32,13 +35,24 @@ pub fn build_app(state: AppState) -> Router {
                 .delete(routes::delete_note),
         )
         .route("/categories", get(routes::list_categories))
+        .route("/search", get(routes::search))
         .layer(middleware::from_fn_with_state(
             state.clone(),
             auth::require_token,
         ));
 
-    Router::new()
+    let app = Router::new()
         .route("/health", get(routes::health))
         .merge(protected)
-        .with_state(state)
+        .with_state(state);
+
+    // SPA static hosting: API routes above take precedence; everything else
+    // falls back to index.html so client-side routing works on refresh.
+    match std::env::var("STATIC_DIR") {
+        Ok(dir) if !dir.is_empty() => {
+            let index = format!("{}/index.html", dir.trim_end_matches('/'));
+            app.fallback_service(ServeDir::new(&dir).fallback(ServeFile::new(index)))
+        }
+        _ => app,
+    }
 }

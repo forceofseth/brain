@@ -25,6 +25,7 @@ pub async fn init(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     sqlx::query(
         r#"CREATE TABLE IF NOT EXISTS notes (
             id TEXT PRIMARY KEY,
+            title TEXT NOT NULL DEFAULT '',
             content TEXT NOT NULL,
             source TEXT NOT NULL DEFAULT 'web',
             status TEXT NOT NULL DEFAULT 'inbox',
@@ -53,6 +54,33 @@ pub async fn init(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     )
     .execute(pool)
     .await?;
+
+    // --- Full-text search (FTS5, external content) ------------------------------
+    sqlx::query(
+        r#"CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts
+           USING fts5(title, content, content='notes', content_rowid='rowid')"#,
+    )
+    .execute(pool)
+    .await?;
+    // Keep the FTS index in sync via triggers (no migration framework pre-live).
+    for trigger in [
+        r#"CREATE TRIGGER IF NOT EXISTS notes_fts_ai AFTER INSERT ON notes BEGIN
+             INSERT INTO notes_fts(rowid, title, content)
+             VALUES (new.rowid, new.title, new.content);
+           END"#,
+        r#"CREATE TRIGGER IF NOT EXISTS notes_fts_ad AFTER DELETE ON notes BEGIN
+             INSERT INTO notes_fts(notes_fts, rowid, title, content)
+             VALUES ('delete', old.rowid, old.title, old.content);
+           END"#,
+        r#"CREATE TRIGGER IF NOT EXISTS notes_fts_au AFTER UPDATE ON notes BEGIN
+             INSERT INTO notes_fts(notes_fts, rowid, title, content)
+             VALUES ('delete', old.rowid, old.title, old.content);
+             INSERT INTO notes_fts(rowid, title, content)
+             VALUES (new.rowid, new.title, new.content);
+           END"#,
+    ] {
+        sqlx::query(trigger).execute(pool).await?;
+    }
     Ok(())
 }
 
@@ -120,4 +148,29 @@ pub async fn find_note(pool: &SqlitePool, id: &str) -> Result<Option<Note>, sqlx
         .bind(id)
         .fetch_optional(pool)
         .await
+}
+
+/// Full-text search over title + content (FTS5, prefix matching, any term).
+/// Returns notes ordered by relevance (bm25), best first.
+pub async fn search_notes(pool: &SqlitePool, q: &str) -> Result<Vec<Note>, sqlx::Error> {
+    // Build a safe FTS5 query: each whitespace-separated term becomes a
+    // quoted prefix term ("term"*), combined with OR. Quotes are escaped.
+    let terms: Vec<String> = q
+        .split_whitespace()
+        .map(|t| format!("\"{}\"*", t.replace('"', "\"\"")))
+        .collect();
+    if terms.is_empty() {
+        return Ok(Vec::new());
+    }
+    let match_query = terms.join(" OR ");
+    sqlx::query_as::<_, Note>(
+        "SELECT n.* FROM notes n
+         JOIN notes_fts ON notes_fts.rowid = n.rowid
+         WHERE notes_fts MATCH ?
+         ORDER BY bm25(notes_fts)
+         LIMIT 50",
+    )
+    .bind(match_query)
+    .fetch_all(pool)
+    .await
 }

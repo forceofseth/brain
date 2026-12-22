@@ -28,12 +28,16 @@ curl -sf "$BASE_URL/notes" -H "$AUTH" | grep -q "$id" || { echo "FAIL: note miss
 
 echo "== edit the note =="
 curl -sf -X PATCH "$BASE_URL/notes/$id" -H "$AUTH" -H "$JSON" \
-  -d '{"status":"categorized","categories":["E2E"]}' | grep -q '"status":"categorized"' \
+  -d '{"status":"overview","categories":["E2E"]}' | grep -q '"status":"overview"' \
   || { echo "FAIL: patch did not apply"; exit 1; }
 
 echo "== categories endpoint lists the category =="
 curl -sf "$BASE_URL/categories" -H "$AUTH" | grep -q '"name":"E2E"' \
   || { echo "FAIL: category missing from /categories"; exit 1; }
+
+echo "== full-text search finds the note =="
+curl -sf "$BASE_URL/search?q=e2e" -H "$AUTH" | grep -q "$id" \
+  || { echo "FAIL: note missing from search results"; exit 1; }
 
 echo "== delete the note =="
 curl -sf -X DELETE "$BASE_URL/notes/$id" -H "$AUTH" -o /dev/null

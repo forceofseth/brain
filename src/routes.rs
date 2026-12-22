@@ -10,7 +10,7 @@ use crate::{
     db,
     models::{
         validate_status, validate_type, CategoryCount, CreateNote, ListQuery, Note,
-        NoteWithCategories, UpdateNote,
+        NoteWithCategories, SearchQuery, UpdateNote,
     },
     AppState,
 };
@@ -53,11 +53,12 @@ pub async fn create_note(
     let now = Utc::now().to_rfc3339();
     let note = sqlx::query_as::<_, Note>(
         r#"INSERT INTO notes
-           (id, content, source, status, note_type, due, created_at, updated_at)
-           VALUES (?, ?, ?, 'inbox', ?, ?, ?, ?)
+           (id, title, content, source, status, note_type, due, created_at, updated_at)
+           VALUES (?, ?, ?, ?, 'inbox', ?, ?, ?, ?)
            RETURNING *"#,
     )
     .bind(&id)
+    .bind(payload.title.trim())
     .bind(&payload.content)
     .bind(&payload.source)
     .bind(&payload.note_type)
@@ -80,7 +81,8 @@ pub async fn create_note(
     ))
 }
 
-/// GET /notes?status= — list notes, newest first, with categories.
+/// GET /notes?status=&categories= — list notes, newest first, with categories.
+/// `categories` is comma-separated; a note matches if it has ANY of them.
 pub async fn list_notes(
     State(state): State<AppState>,
     Query(q): Query<ListQuery>,
@@ -89,11 +91,27 @@ pub async fn list_notes(
     if q.status.is_some() {
         sql.push_str(" AND status = ?");
     }
+    let category_names: Vec<&str> = q
+        .categories
+        .as_deref()
+        .map(|c| c.split(',').map(str::trim).filter(|s| !s.is_empty()).collect())
+        .unwrap_or_default();
+    if !category_names.is_empty() {
+        let placeholders = vec!["?"; category_names.len()].join(", ");
+        sql.push_str(&format!(
+            " AND EXISTS (SELECT 1 FROM note_categories nc
+                          JOIN categories c ON c.id = nc.category_id
+                          WHERE nc.note_id = notes.id AND c.name IN ({placeholders}))"
+        ));
+    }
     sql.push_str(" ORDER BY created_at DESC");
 
     let mut query = sqlx::query_as::<_, Note>(&sql);
     if let Some(s) = &q.status {
         query = query.bind(s);
+    }
+    for name in &category_names {
+        query = query.bind(name);
     }
     let notes = query.fetch_all(&state.pool).await.map_err(internal)?;
 
@@ -134,23 +152,25 @@ pub async fn update_note(
         .map_err(internal)?
         .ok_or((StatusCode::NOT_FOUND, "note not found".to_string()))?;
 
+    let title = payload.title.unwrap_or(existing.title);
     let content = payload.content.unwrap_or(existing.content);
     if content.trim().is_empty() {
         return Err(bad_request("content must not be empty"));
     }
     let status = payload.status.unwrap_or(existing.status);
     if !validate_status(&status) {
-        return Err(bad_request("status must be 'inbox' or 'categorized'"));
+        return Err(bad_request("status must be 'inbox', 'overview' or 'done'"));
     }
     let due = payload.due.or(existing.due);
     let now = Utc::now().to_rfc3339();
 
     let note = sqlx::query_as::<_, Note>(
         r#"UPDATE notes
-           SET content = ?, status = ?, due = ?, updated_at = ?
+           SET title = ?, content = ?, status = ?, due = ?, updated_at = ?
            WHERE id = ?
            RETURNING *"#,
     )
+    .bind(title.trim())
     .bind(&content)
     .bind(&status)
     .bind(&due)
@@ -202,4 +222,22 @@ pub async fn list_categories(
             .map(|(name, count)| CategoryCount { name, count })
             .collect(),
     ))
+}
+
+/// GET /search?q= — full-text search over title + content (FTS5).
+pub async fn search(
+    State(state): State<AppState>,
+    Query(q): Query<SearchQuery>,
+) -> Result<Json<Vec<NoteWithCategories>>, ApiError> {
+    let notes = db::search_notes(&state.pool, &q.q)
+        .await
+        .map_err(internal)?;
+    let mut out = Vec::with_capacity(notes.len());
+    for note in notes {
+        let categories = db::categories_for(&state.pool, &note.id)
+            .await
+            .map_err(internal)?;
+        out.push(NoteWithCategories { note, categories });
+    }
+    Ok(Json(out))
 }

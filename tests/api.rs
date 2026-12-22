@@ -128,7 +128,7 @@ async fn capture_list_get_patch_delete_roundtrip() {
         "PATCH",
         &format!("/notes/{id}"),
         Some(json!({
-            "status": "categorized",
+            "status": "overview",
             "categories": ["Work", "Finance"],
             "content": "hello brain v2"
         })),
@@ -136,7 +136,7 @@ async fn capture_list_get_patch_delete_roundtrip() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(patched["status"], "categorized");
+    assert_eq!(patched["status"], "overview");
     assert_eq!(patched["categories"], json!(["Finance", "Work"]));
     assert_eq!(patched["content"], "hello brain v2");
     assert!(patched.get("category").is_none());
@@ -195,15 +195,15 @@ async fn status_filter_works() {
         &app,
         "PATCH",
         &format!("/notes/{id}"),
-        Some(json!({"status": "categorized"})),
+        Some(json!({"status": "overview"})),
         true,
     )
     .await;
 
     let (_, inbox) = call(&app, "GET", "/notes?status=inbox", None, true).await;
     assert_eq!(inbox.as_array().unwrap().len(), 0);
-    let (_, categorized) = call(&app, "GET", "/notes?status=categorized", None, true).await;
-    assert_eq!(categorized.as_array().unwrap().len(), 1);
+    let (_, overview) = call(&app, "GET", "/notes?status=overview", None, true).await;
+    assert_eq!(overview.as_array().unwrap().len(), 1);
 }
 
 #[tokio::test]
@@ -261,4 +261,146 @@ async fn unknown_note_returns_404() {
     assert_eq!(status, StatusCode::NOT_FOUND);
     let (status, _) = call(&app, "DELETE", "/notes/does-not-exist", None, true).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn title_roundtrip_and_default() {
+    let (app, _dir) = test_app().await;
+
+    // title optional on capture (old shortcut payloads keep working)
+    let (status, created) = call(
+        &app,
+        "POST",
+        "/notes",
+        Some(json!({"content": "no title here"})),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(created["title"], "");
+
+    // title set on capture and editable via PATCH
+    let (status, created) = call(
+        &app,
+        "POST",
+        "/notes",
+        Some(json!({"title": "Weekend in Ticino", "content": "train to Locarno"})),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(created["title"], "Weekend in Ticino");
+    let id = created["id"].as_str().unwrap();
+
+    let (status, patched) = call(
+        &app,
+        "PATCH",
+        &format!("/notes/{id}"),
+        Some(json!({"title": "Weekend in Tessin"})),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(patched["title"], "Weekend in Tessin");
+    assert_eq!(patched["content"], "train to Locarno");
+}
+
+#[tokio::test]
+async fn full_text_search_finds_title_and_content() {
+    let (app, _dir) = test_app().await;
+    call(
+        &app,
+        "POST",
+        "/notes",
+        Some(json!({"title": "Weekend in Ticino", "content": "train to Locarno"})),
+        true,
+    )
+    .await;
+    call(
+        &app,
+        "POST",
+        "/notes",
+        Some(json!({"title": "Podcast about sleep", "content": "why we wake up at 3 am"})),
+        true,
+    )
+    .await;
+
+    // match in title
+    let (status, results) = call(&app, "GET", "/search?q=ticino", None, true).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(results.as_array().unwrap().len(), 1);
+    assert_eq!(results[0]["title"], "Weekend in Ticino");
+
+    // match in content, prefix matching
+    let (_, results) = call(&app, "GET", "/search?q=wake", None, true).await;
+    assert_eq!(results.as_array().unwrap().len(), 1);
+    assert_eq!(results[0]["title"], "Podcast about sleep");
+
+    // no match
+    let (_, results) = call(&app, "GET", "/search?q=nonexistent", None, true).await;
+    assert_eq!(results.as_array().unwrap().len(), 0);
+
+    // search requires auth
+    let (status, _) = call(&app, "GET", "/search?q=ticino", None, false).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn category_filter_matches_any() {
+    let (app, _dir) = test_app().await;
+    call(
+        &app,
+        "POST",
+        "/notes",
+        Some(json!({"content": "a", "categories": ["Work"]})),
+        true,
+    )
+    .await;
+    call(
+        &app,
+        "POST",
+        "/notes",
+        Some(json!({"content": "b", "categories": ["Family"]})),
+        true,
+    )
+    .await;
+    call(
+        &app,
+        "POST",
+        "/notes",
+        Some(json!({"content": "c", "categories": ["Work", "Family"]})),
+        true,
+    )
+    .await;
+    call(
+        &app,
+        "POST",
+        "/notes",
+        Some(json!({"content": "d", "categories": ["Health"]})),
+        true,
+    )
+    .await;
+
+    // ANY semantics: Work OR Family matches a, b, c (not d)
+    let (status, results) = call(&app, "GET", "/notes?categories=Work,Family", None, true).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(results.as_array().unwrap().len(), 3);
+
+    // combined with status filter: inbox + Work matches a and c (e is overview)
+    let (_, results) = call(
+        &app,
+        "GET",
+        "/notes?status=inbox&categories=Work",
+        None,
+        true,
+    )
+    .await;
+    assert_eq!(results.as_array().unwrap().len(), 2);
+    let contents: Vec<&str> = results
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| n["content"].as_str().unwrap())
+        .collect();
+    assert!(contents.contains(&"a") && contents.contains(&"c"));
 }
