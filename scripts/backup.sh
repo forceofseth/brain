@@ -13,7 +13,7 @@ set -euo pipefail
 
 DATABASE_PATH="${DATABASE_PATH:-/data/brain.db}"
 RECIPIENT_FILE="${AGE_RECIPIENT_FILE:-/etc/brain/age-recipient.txt}"
-SOS_BUCKET="${SOS_BUCKET:-brain-backups}"
+: "${SOS_BUCKET:?SOS_BUCKET must be set, e.g. SOS_BUCKET=brain-backup}"
 STAMP=$(date -u +%Y%m%dT%H%M%SZ)
 FILE="brain-$STAMP.db"
 TMP=$(mktemp -d)
