@@ -48,13 +48,24 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   return (await resp.json()) as T;
 }
 
+export interface ListOptions {
+  status?: string;
+  categories?: string[];
+  /** RFC3339 UTC lower bound on created_at (inclusive). */
+  since?: string;
+  /** RFC3339 UTC upper bound on created_at (inclusive). */
+  until?: string;
+}
+
 export const api = {
-  listNotes: (status?: string, categories?: string[]): Promise<Note[]> => {
+  listNotes: (opts: ListOptions = {}): Promise<Note[]> => {
     const params = new URLSearchParams();
-    if (status) params.set('status', status);
-    if (categories && categories.length > 0) {
-      params.set('categories', categories.join(','));
+    if (opts.status) params.set('status', opts.status);
+    if (opts.categories && opts.categories.length > 0) {
+      params.set('categories', opts.categories.join(','));
     }
+    if (opts.since) params.set('since', opts.since);
+    if (opts.until) params.set('until', opts.until);
     const qs = params.toString();
     return request<Note[]>(`/notes${qs ? `?${qs}` : ''}`);
   },

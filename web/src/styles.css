@@ -1,4 +1,4 @@
-/* Brain PWA — design system (from Figma screens, mobile-first) */
+/* Brain PWA — design system (matches the Figma wireframes, mobile-first) */
 
 :root {
   --bg: #ffffff;
@@ -99,9 +99,9 @@ select {
 /* ---------- Typography ---------- */
 
 h1.screen-title {
-  font-size: 32px;
+  font-size: 34px;
   font-weight: 700;
-  letter-spacing: -0.5px;
+  letter-spacing: -0.6px;
   margin: 8px 0 20px;
 }
 
@@ -113,7 +113,7 @@ h1.screen-title {
 
 .header-count {
   color: var(--secondary);
-  font-size: 15px;
+  font-size: 17px;
 }
 
 /* ---------- Buttons ---------- */
@@ -147,13 +147,24 @@ h1.screen-title {
   text-align: center;
 }
 
+.btn-text {
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--text);
+  padding: 8px 4px;
+}
+
+.btn-text:disabled {
+  opacity: 0.3;
+}
+
 .btn-danger {
   color: var(--danger);
   font-size: 16px;
   font-weight: 500;
 }
 
-/* ---------- List rows (Inbox, Reminders) ---------- */
+/* ---------- List rows (Inbox) ---------- */
 
 .list {
   display: flex;
@@ -164,10 +175,25 @@ h1.screen-title {
   display: flex;
   align-items: center;
   gap: 14px;
-  padding: 16px 0;
-  border-bottom: 1px solid var(--separator);
+  padding: 18px 0;
   text-align: left;
   width: 100%;
+  position: relative;
+}
+
+/* inset separator: starts after the icon, like the wireframes */
+.list-row::after {
+  content: '';
+  position: absolute;
+  left: 52px;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: var(--separator);
+}
+
+.list-row:last-child::after {
+  display: none;
 }
 
 .list-row:active {
@@ -178,6 +204,8 @@ h1.screen-title {
   color: var(--secondary);
   flex-shrink: 0;
   display: flex;
+  width: 38px;
+  justify-content: center;
 }
 
 .list-row .row-main {
@@ -187,7 +215,8 @@ h1.screen-title {
 
 .list-row .row-title {
   font-weight: 600;
-  font-size: 17px;
+  font-size: 19px;
+  letter-spacing: -0.2px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -195,8 +224,8 @@ h1.screen-title {
 
 .list-row .row-subtitle {
   color: var(--secondary);
-  font-size: 14px;
-  margin-top: 2px;
+  font-size: 16px;
+  margin-top: 3px;
 }
 
 .list-row .row-chevron {
@@ -205,26 +234,21 @@ h1.screen-title {
   display: flex;
 }
 
-.list-row.done .row-title {
-  color: var(--secondary);
-  text-decoration: line-through;
-}
-
 /* ---------- Chips ---------- */
 
 .chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 10px;
 }
 
 .chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 7px 14px;
+  gap: 6px;
+  padding: 10px 18px;
   border-radius: 999px;
-  font-size: 15px;
+  font-size: 17px;
   font-weight: 500;
   background: var(--chip-light-bg);
   color: var(--text);
@@ -244,42 +268,59 @@ h1.screen-title {
 .chip.dashed {
   background: transparent;
   border: 1.5px dashed var(--chip-outline);
-  color: var(--secondary);
+  color: var(--text);
 }
 
 .chip .chip-x {
-  color: var(--secondary);
-  font-size: 13px;
+  font-size: 15px;
   margin-left: 2px;
 }
 
-/* ---------- Cards grid (Overview notes) ---------- */
+.chip.dark .chip-x {
+  color: rgba(255, 255, 255, 0.7);
+}
+
+/* ---------- Card grid (Overview, 3 columns like the wireframes) ---------- */
 
 .card-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
 }
 
 .note-card {
-  background: var(--chip-light-bg);
+  background: var(--bg);
+  border: 1px solid var(--chip-outline);
   border-radius: var(--radius-card);
-  padding: 14px;
+  padding: 12px;
   text-align: left;
   display: flex;
   flex-direction: column;
   gap: 6px;
-  min-height: 140px;
+  min-height: 172px;
+  position: relative;
 }
 
 .note-card:active {
   opacity: 0.7;
 }
 
+.note-card .card-check {
+  color: var(--secondary);
+  display: flex;
+  margin-bottom: 2px;
+}
+
 .note-card .card-title {
   font-weight: 700;
   font-size: 16px;
-  line-height: 1.3;
+  line-height: 1.25;
+  letter-spacing: -0.2px;
+}
+
+.note-card.done .card-title {
+  color: var(--secondary);
+  text-decoration: line-through;
 }
 
 .note-card .card-body {
@@ -287,7 +328,7 @@ h1.screen-title {
   font-size: 13px;
   line-height: 1.4;
   display: -webkit-box;
-  -webkit-line-clamp: 4;
+  -webkit-line-clamp: 5;
   -webkit-box-orient: vertical;
   overflow: hidden;
   flex: 1;
@@ -295,16 +336,33 @@ h1.screen-title {
 
 .note-card .card-chips {
   display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
+  align-items: center;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 6px;
 }
 
 .note-card .card-chip {
-  font-size: 11px;
-  padding: 3px 8px;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 4px 10px;
   border-radius: 999px;
-  background: #e4e4e9;
+  background: var(--chip-light-bg);
   color: var(--text);
+  white-space: nowrap;
+}
+
+.note-card .card-more {
+  font-size: 12px;
+  color: var(--secondary);
+  font-weight: 500;
+}
+
+.section-header {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.3px;
+  margin: 26px 0 12px;
 }
 
 /* ---------- Segmented control ---------- */
@@ -312,43 +370,45 @@ h1.screen-title {
 .segmented {
   display: flex;
   background: var(--chip-light-bg);
-  border-radius: 10px;
+  border-radius: 12px;
   padding: 3px;
   margin: 4px 0 16px;
 }
 
 .segmented button {
   flex: 1;
-  padding: 8px;
-  font-size: 15px;
+  padding: 9px;
+  font-size: 16px;
   font-weight: 500;
   color: var(--secondary);
-  border-radius: 8px;
+  border-radius: 10px;
 }
 
 .segmented button.active {
   background: var(--bg);
   color: var(--text);
   font-weight: 600;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.14);
 }
 
 /* ---------- Search ---------- */
 
 .search-row {
   display: flex;
-  gap: 10px;
-  margin-bottom: 14px;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 16px;
 }
 
 .search-input {
   flex: 1;
   display: flex;
   align-items: center;
-  gap: 8px;
-  background: var(--chip-light-bg);
-  border-radius: 12px;
-  padding: 10px 12px;
+  gap: 10px;
+  background: var(--bg);
+  border: 1px solid var(--chip-outline);
+  border-radius: 14px;
+  padding: 12px 14px;
   color: var(--secondary);
 }
 
@@ -357,25 +417,56 @@ h1.screen-title {
   background: transparent;
   outline: none;
   flex: 1;
-  font-size: 16px;
+  font-size: 17px;
   color: var(--text);
+  min-width: 0;
 }
 
+.search-input input::placeholder {
+  color: var(--secondary);
+}
+
+/* circular icon buttons (detail header, filter) */
 .icon-btn {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 42px;
-  height: 42px;
-  border-radius: 12px;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
   background: var(--chip-light-bg);
   color: var(--text);
   flex-shrink: 0;
+  position: relative;
 }
 
-.icon-btn.active {
+.icon-btn.dark {
   background: var(--chip-dark-bg);
   color: #fff;
+}
+
+.icon-btn.plain {
+  background: transparent;
+  width: 36px;
+  height: 36px;
+}
+
+.filter-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--chip-dark-bg);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 5px;
+  border: 2px solid var(--bg);
 }
 
 /* ---------- Detail screen ---------- */
@@ -384,7 +475,7 @@ h1.screen-title {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin: 4px 0 18px;
+  margin: 4px 0 20px;
 }
 
 .detail-header .header-actions {
@@ -393,22 +484,22 @@ h1.screen-title {
 }
 
 .detail-title {
-  font-size: 28px;
+  font-size: 30px;
   font-weight: 700;
-  letter-spacing: -0.4px;
+  letter-spacing: -0.5px;
   line-height: 1.2;
-  margin-bottom: 4px;
+  margin-bottom: 6px;
 }
 
 .detail-subtitle {
   color: var(--secondary);
-  font-size: 15px;
-  margin-bottom: 14px;
+  font-size: 17px;
+  margin-bottom: 16px;
 }
 
 .detail-content {
-  font-size: 17px;
-  line-height: 1.55;
+  font-size: 19px;
+  line-height: 1.5;
   white-space: pre-wrap;
   flex: 1;
 }
@@ -424,20 +515,21 @@ h1.screen-title {
 }
 
 .detail-title-input {
-  font-size: 28px;
+  font-size: 30px;
   font-weight: 700;
-  letter-spacing: -0.4px;
-  margin-bottom: 4px;
+  letter-spacing: -0.5px;
+  margin-bottom: 6px;
 }
 
 .detail-content-input {
-  font-size: 17px;
-  line-height: 1.55;
+  font-size: 19px;
+  line-height: 1.5;
   flex: 1;
   min-height: 200px;
 }
 
 .detail-footer {
+  margin-top: auto;
   padding: 16px 0 calc(16px + env(safe-area-inset-bottom));
 }
 
@@ -465,15 +557,16 @@ h1.screen-title {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 3px;
+  gap: 4px;
   text-decoration: none;
   color: var(--secondary);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
 }
 
 .bottom-nav a.active {
   color: var(--text);
+  font-weight: 600;
 }
 
 /* ---------- Sheets ---------- */
@@ -493,7 +586,7 @@ h1.screen-title {
   transform: translateX(-50%);
   width: 100%;
   max-width: var(--max-width);
-  max-height: 85dvh;
+  max-height: 88dvh;
   overflow-y: auto;
   background: var(--bg);
   border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
@@ -511,29 +604,56 @@ h1.screen-title {
 }
 
 .sheet h2 {
-  font-size: 24px;
+  font-size: 26px;
   font-weight: 700;
+  letter-spacing: -0.4px;
   margin-bottom: 18px;
 }
 
+.sheet-header-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 18px;
+}
+
+.sheet-header-row h2 {
+  margin-bottom: 0;
+}
+
 .sheet h3 {
-  font-size: 17px;
-  font-weight: 600;
-  margin: 20px 0 4px;
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.2px;
+  margin: 22px 0 12px;
 }
 
 .sheet .sheet-sub {
   color: var(--secondary);
-  font-size: 14px;
-  margin-bottom: 12px;
+  font-size: 15px;
+  margin: -8px 0 12px;
 }
 
 .sheet .sheet-section {
   margin-bottom: 8px;
 }
 
+.sheet-header-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
 .sheet-footer {
-  margin-top: 24px;
+  margin-top: 26px;
+}
+
+.date-summary {
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.4px;
+  line-height: 1.25;
+  margin-bottom: 20px;
 }
 
 @keyframes slide-up {
@@ -557,9 +677,9 @@ h1.screen-title {
 /* ---------- Calendar ---------- */
 
 .calendar {
-  border: 1px solid var(--separator);
+  border: 1px solid var(--chip-outline);
   border-radius: var(--radius-card);
-  padding: 14px;
+  padding: 16px 12px;
   margin: 10px 0 16px;
 }
 
@@ -567,12 +687,14 @@ h1.screen-title {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 12px;
+  margin-bottom: 14px;
+  padding: 0 6px;
 }
 
 .calendar-header .cal-title {
-  font-weight: 600;
-  font-size: 16px;
+  font-weight: 700;
+  font-size: 19px;
+  letter-spacing: -0.2px;
 }
 
 .calendar-grid {
@@ -584,9 +706,9 @@ h1.screen-title {
 
 .calendar-grid .cal-dow {
   color: var(--secondary);
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 500;
-  padding: 4px 0;
+  padding: 6px 0;
 }
 
 .calendar-grid .cal-day {
@@ -594,10 +716,13 @@ h1.screen-title {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 15px;
+  font-size: 17px;
   border-radius: 50%;
   border: none;
   background: none;
+  max-width: 44px;
+  margin: 0 auto;
+  width: 100%;
 }
 
 .calendar-grid .cal-day.selected {
@@ -610,39 +735,53 @@ h1.screen-title {
   color: var(--tertiary);
 }
 
+.field-label {
+  color: var(--secondary);
+  font-size: 17px;
+  margin: 18px 0 8px;
+}
+
 .time-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  border: 1px solid var(--separator);
-  border-radius: 12px;
-  padding: 12px 14px;
+  border: 1px solid var(--chip-outline);
+  border-radius: 14px;
+  padding: 14px 16px;
   margin-bottom: 16px;
+  color: var(--secondary);
 }
 
 .time-row input {
   border: none;
   outline: none;
-  font-size: 17px;
+  font-size: 19px;
   background: transparent;
-}
-
-.field-label {
-  color: var(--secondary);
-  font-size: 14px;
-  margin: 14px 0 6px;
+  color: var(--text);
+  flex: 1;
 }
 
 /* ---------- Create ---------- */
+
+.create-input-box {
+  border: 1px solid var(--chip-outline);
+  border-radius: var(--radius-card);
+  padding: 16px;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 16px;
+}
 
 .create-title-input {
   width: 100%;
   border: none;
   outline: none;
-  font-size: 24px;
+  font-size: 22px;
   font-weight: 700;
   letter-spacing: -0.3px;
-  padding: 8px 0;
+  padding: 4px 0 10px;
+  background: transparent;
 }
 
 .create-content-input {
@@ -651,9 +790,10 @@ h1.screen-title {
   border: none;
   outline: none;
   resize: none;
-  font-size: 17px;
-  line-height: 1.55;
-  min-height: 240px;
+  font-size: 18px;
+  line-height: 1.5;
+  min-height: 200px;
+  background: transparent;
 }
 
 .type-cards {
@@ -672,6 +812,8 @@ h1.screen-title {
   gap: 10px;
   text-align: left;
   position: relative;
+  min-height: 108px;
+  background: var(--bg);
 }
 
 .type-card.selected {
@@ -679,28 +821,34 @@ h1.screen-title {
   border-width: 2px;
 }
 
+.type-card .type-icon {
+  color: var(--text);
+  display: flex;
+}
+
 .type-card .type-label {
   font-weight: 600;
-  font-size: 16px;
+  font-size: 18px;
+  margin-top: auto;
 }
 
 .type-card .type-radio {
   position: absolute;
   top: 14px;
   right: 14px;
-  width: 22px;
-  height: 22px;
+  width: 26px;
+  height: 26px;
   border-radius: 50%;
   border: 1.5px solid var(--chip-outline);
   display: flex;
   align-items: center;
   justify-content: center;
+  color: #fff;
 }
 
 .type-card.selected .type-radio {
   background: var(--chip-dark-bg);
   border-color: var(--chip-dark-bg);
-  color: #fff;
 }
 
 /* ---------- Confirmation ---------- */
@@ -713,29 +861,32 @@ h1.screen-title {
   justify-content: center;
   text-align: center;
   gap: 14px;
-  padding-bottom: 120px;
+  padding-bottom: 140px;
 }
 
 .confirm-icon {
-  width: 88px;
-  height: 88px;
+  width: 96px;
+  height: 96px;
   border-radius: 50%;
   background: var(--chip-light-bg);
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-bottom: 8px;
+  margin-bottom: 10px;
+  color: var(--text);
 }
 
 .confirm-screen h1 {
-  font-size: 26px;
+  font-size: 30px;
   font-weight: 700;
+  letter-spacing: -0.4px;
 }
 
 .confirm-screen p {
   color: var(--secondary);
-  font-size: 16px;
-  max-width: 300px;
+  font-size: 18px;
+  max-width: 320px;
+  line-height: 1.45;
 }
 
 .confirm-actions {
@@ -752,22 +903,22 @@ h1.screen-title {
   background: var(--bg);
 }
 
-/* ---------- Toast ---------- */
+/* ---------- Toast (full-width banner above the nav, like the wireframes) ---------- */
 
 .toast {
   position: fixed;
-  bottom: calc(var(--nav-height) + 16px + env(safe-area-inset-bottom));
+  bottom: calc(var(--nav-height) + 10px + env(safe-area-inset-bottom));
   left: 50%;
   transform: translateX(-50%);
-  width: calc(100% - 40px);
-  max-width: calc(var(--max-width) - 40px);
+  width: calc(100% - 32px);
+  max-width: calc(var(--max-width) - 32px);
   background: var(--chip-light-bg);
-  border-radius: 14px;
-  padding: 14px 16px;
+  border-radius: 16px;
+  padding: 16px 18px;
   display: flex;
   align-items: center;
-  gap: 10px;
-  font-size: 15px;
+  gap: 12px;
+  font-size: 17px;
   font-weight: 500;
   z-index: 60;
   animation: fade-in 0.2s ease;
@@ -826,9 +977,25 @@ h1.screen-title {
 .new-category-row {
   display: flex;
   gap: 8px;
-  margin-top: 10px;
+  margin-top: 12px;
 }
 
 .new-category-row input {
   flex: 1;
+}
+
+.custom-range-row {
+  display: flex;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.custom-range-row input {
+  flex: 1;
+  border: 1px solid var(--chip-outline);
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-size: 15px;
+  background: var(--bg);
+  min-width: 0;
 }

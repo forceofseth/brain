@@ -23,7 +23,9 @@ function Row(props: { note: Note; href: string }) {
 }
 
 export default function Inbox() {
-  const [notes, { refetch }] = createResource(() => api.listNotes('inbox'));
+  const [notes, { refetch }] = createResource(() =>
+    api.listNotes({ status: 'inbox' }),
+  );
 
   // Refresh when the app regains focus (e.g. returning from a capture).
   onMount(() => {

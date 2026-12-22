@@ -76,3 +76,56 @@ export function toDateInputValue(d: Date): string {
 export function toTimeInputValue(d: Date): string {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
+
+/* ---------- Date filter presets (Overview filter sheet) ---------- */
+
+export type DatePreset = 'any' | 'today' | '7d' | '30d' | 'custom';
+
+export const DATE_PRESET_LABELS: Record<DatePreset, string> = {
+  any: 'Any time',
+  today: 'Today',
+  '7d': 'Last 7 days',
+  '30d': 'Last 30 days',
+  custom: 'Custom range',
+};
+
+/** Resolve a preset (+ custom from/to as YYYY-MM-DD) to API since/until. */
+export function datePresetRange(
+  preset: DatePreset,
+  from?: string,
+  to?: string,
+): { since?: string; until?: string } {
+  const now = new Date();
+  switch (preset) {
+    case 'today': {
+      const d = new Date(now);
+      d.setHours(0, 0, 0, 0);
+      return { since: d.toISOString() };
+    }
+    case '7d':
+      return { since: new Date(now.getTime() - 7 * 86_400_000).toISOString() };
+    case '30d':
+      return { since: new Date(now.getTime() - 30 * 86_400_000).toISOString() };
+    case 'custom': {
+      const r: { since?: string; until?: string } = {};
+      if (from) r.since = new Date(`${from}T00:00:00`).toISOString();
+      if (to) r.until = new Date(`${to}T23:59:59`).toISOString();
+      return r;
+    }
+    default:
+      return {};
+  }
+}
+
+const FULL_DAYS = [
+  'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday',
+];
+const FULL_MONTHS = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
+/** "Thursday, 14 January, 09:00" — live summary in the date sheet. */
+export function fullDateTime(date: Date, time: string): string {
+  return `${FULL_DAYS[date.getDay()]}, ${date.getDate()} ${FULL_MONTHS[date.getMonth()]}, ${time}`;
+}

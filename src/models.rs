@@ -70,6 +70,10 @@ pub struct ListQuery {
     pub status: Option<String>,
     /// Comma-separated category names; a note matches if it has ANY of them.
     pub categories: Option<String>,
+    /// RFC3339 UTC lower bound on created_at (inclusive), e.g. date filters.
+    pub since: Option<String>,
+    /// RFC3339 UTC upper bound on created_at (inclusive).
+    pub until: Option<String>,
 }
 
 /// GET /search query.

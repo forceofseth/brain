@@ -72,6 +72,12 @@ export const IconChevronLeft = (p: IconProps) => (
   </svg>
 );
 
+export const IconChevronDown = (p: IconProps) => (
+  <svg {...base(p.size ?? 20)}>
+    <path d="m5 9 7 7 7-7" />
+  </svg>
+);
+
 export const IconTag = (p: IconProps) => (
   <svg {...base(p.size ?? 22)}>
     <path d="M3.5 12.5v-8a1 1 0 0 1 1-1h8L21 12l-8.5 8.5z" />

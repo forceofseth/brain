@@ -109,6 +109,12 @@ pub async fn list_notes(
                           WHERE nc.note_id = notes.id AND c.name IN ({placeholders}))"
         ));
     }
+    if q.since.is_some() {
+        sql.push_str(" AND created_at >= ?");
+    }
+    if q.until.is_some() {
+        sql.push_str(" AND created_at <= ?");
+    }
     sql.push_str(" ORDER BY created_at DESC");
 
     let mut query = sqlx::query_as::<_, Note>(&sql);
@@ -117,6 +123,12 @@ pub async fn list_notes(
     }
     for name in &category_names {
         query = query.bind(name);
+    }
+    if let Some(since) = &q.since {
+        query = query.bind(since);
+    }
+    if let Some(until) = &q.until {
+        query = query.bind(until);
     }
     let notes = query.fetch_all(&state.pool).await.map_err(internal)?;
 
@@ -196,7 +208,8 @@ pub async fn update_note(
     Ok(Json(NoteWithCategories { note, categories }))
 }
 
-/// DELETE /notes/{id} — remove a note and its category links.
+/// DELETE /notes/{id} — remove a note, its category links, and any
+/// categories that no longer have notes (keeps the category list clean).
 pub async fn delete_note(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -214,6 +227,13 @@ pub async fn delete_note(
     if result.rows_affected() == 0 {
         return Err((StatusCode::NOT_FOUND, "note not found".to_string()));
     }
+    sqlx::query(
+        "DELETE FROM categories WHERE id NOT IN
+         (SELECT DISTINCT category_id FROM note_categories)",
+    )
+    .execute(&state.pool)
+    .await
+    .map_err(internal)?;
     Ok(StatusCode::NO_CONTENT)
 }
 

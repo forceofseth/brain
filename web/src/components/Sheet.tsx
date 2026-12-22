@@ -5,6 +5,8 @@ interface SheetProps {
   open: boolean;
   onClose: () => void;
   title: string;
+  /** Optional action rendered on the right of the title row (e.g. "Reset"). */
+  action?: JSX.Element;
   children: JSX.Element;
 }
 
@@ -16,7 +18,10 @@ export default function Sheet(props: SheetProps) {
         <div class="sheet-overlay" onClick={props.onClose} />
         <div class="sheet" role="dialog" aria-label={props.title}>
           <div class="sheet-handle" />
-          <h2>{props.title}</h2>
+          <div class="sheet-header-row">
+            <h2>{props.title}</h2>
+            {props.action}
+          </div>
           {props.children}
         </div>
       </Portal>

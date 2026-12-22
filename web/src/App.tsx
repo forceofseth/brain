@@ -2,7 +2,9 @@ import { JSX, Show } from 'solid-js';
 import { Navigate, useLocation } from '@solidjs/router';
 import { getToken } from './api';
 import { navHidden } from './navstore';
+import { toastMessage } from './toaststore';
 import BottomNav from './components/BottomNav';
+import { IconCheckCircle } from './components/Icons';
 
 const NAV_PATHS = ['/inbox', '/overview', '/create', '/settings'];
 
@@ -23,6 +25,11 @@ export default function App(props: { children?: JSX.Element }) {
       </main>
       <Show when={showNav()}>
         <BottomNav />
+      </Show>
+      <Show when={toastMessage()}>
+        <div class="toast">
+          <IconCheckCircle size={24} /> {toastMessage()}
+        </div>
       </Show>
     </div>
   );

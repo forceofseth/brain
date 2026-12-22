@@ -146,6 +146,10 @@ async fn capture_list_get_patch_delete_roundtrip() {
     assert_eq!(status, StatusCode::NO_CONTENT);
     let (status, _) = call(&app, "GET", &format!("/notes/{id}"), None, true).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // orphaned categories are cleaned up with the note
+    let (_, cats) = call(&app, "GET", "/categories", None, true).await;
+    assert_eq!(cats.as_array().unwrap().len(), 0);
 }
 
 #[tokio::test]
@@ -343,6 +347,52 @@ async fn full_text_search_finds_title_and_content() {
     // search requires auth
     let (status, _) = call(&app, "GET", "/search?q=ticino", None, false).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn date_range_filter_works() {
+    let (app, _dir) = test_app().await;
+    call(
+        &app,
+        "POST",
+        "/notes",
+        Some(json!({"content": "fresh note"})),
+        true,
+    )
+    .await;
+
+    // everything is new: a since bound in the future excludes all
+    let (_, results) = call(
+        &app,
+        "GET",
+        "/notes?since=2999-01-01T00:00:00%2B00:00",
+        None,
+        true,
+    )
+    .await;
+    assert_eq!(results.as_array().unwrap().len(), 0);
+
+    // a since bound in the past includes all
+    let (_, results) = call(
+        &app,
+        "GET",
+        "/notes?since=2000-01-01T00:00:00%2B00:00",
+        None,
+        true,
+    )
+    .await;
+    assert_eq!(results.as_array().unwrap().len(), 1);
+
+    // until in the past excludes all
+    let (_, results) = call(
+        &app,
+        "GET",
+        "/notes?until=2000-01-01T00:00:00%2B00:00",
+        None,
+        true,
+    )
+    .await;
+    assert_eq!(results.as_array().unwrap().len(), 0);
 }
 
 #[tokio::test]

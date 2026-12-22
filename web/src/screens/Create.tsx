@@ -1,10 +1,16 @@
 import { createEffect, createSignal, onCleanup, Show } from 'solid-js';
 import { useNavigate } from '@solidjs/router';
 import { api } from '../api';
-import { combineDateTime, toTimeInputValue } from '../format';
+import { combineDateTime } from '../format';
 import { setNavHidden } from '../navstore';
 import Calendar from '../components/Calendar';
-import { IconBell, IconCheck, IconDoc } from '../components/Icons';
+import {
+  IconBell,
+  IconCheck,
+  IconChevronDown,
+  IconChevronLeft,
+  IconDoc,
+} from '../components/Icons';
 
 type Step = 'write' | 'type' | 'done';
 
@@ -60,27 +66,28 @@ export default function Create() {
         <div class="detail-header">
           <span />
           <button
-            class="btn-primary"
-            style={{ width: 'auto', padding: '10px 20px', 'font-size': '16px' }}
+            class="btn-text"
             disabled={!canContinue()}
             onClick={() => setStep('type')}
           >
             Save
           </button>
         </div>
-        <input
-          class="create-title-input"
-          placeholder="Title"
-          value={title()}
-          onInput={(e) => setTitle(e.currentTarget.value)}
-        />
-        <textarea
-          class="create-content-input"
-          placeholder="What's on your mind?"
-          value={content()}
-          onInput={(e) => setContent(e.currentTarget.value)}
-          autofocus
-        />
+        <div class="create-input-box">
+          <input
+            class="create-title-input"
+            placeholder="Title"
+            value={title()}
+            onInput={(e) => setTitle(e.currentTarget.value)}
+          />
+          <textarea
+            class="create-content-input"
+            placeholder="What's on your mind?"
+            value={content()}
+            onInput={(e) => setContent(e.currentTarget.value)}
+            autofocus
+          />
+        </div>
       </Show>
 
       <Show when={step() === 'type'}>
@@ -88,12 +95,13 @@ export default function Create() {
           <button
             onClick={() => setStep('write')}
             aria-label="Back"
-            style={{ display: 'flex', padding: '4px', 'font-size': '16px' }}
+            style={{ display: 'flex', padding: '4px' }}
           >
-            ‹ Back
+            <IconChevronLeft size={26} />
           </button>
+          <span />
         </div>
-        <h1 class="screen-title" style={{ 'font-size': '26px' }}>
+        <h1 class="screen-title" style={{ 'font-size': '28px' }}>
           What do you want to save?
         </h1>
         <div class="type-cards">
@@ -101,11 +109,13 @@ export default function Create() {
             class={`type-card${kind() === 'note' ? ' selected' : ''}`}
             onClick={() => setKind('note')}
           >
-            <IconDoc size={26} />
+            <span class="type-icon">
+              <IconDoc size={26} />
+            </span>
             <span class="type-label">Note</span>
             <span class="type-radio">
               <Show when={kind() === 'note'}>
-                <IconCheck size={14} />
+                <IconCheck size={15} />
               </Show>
             </span>
           </button>
@@ -113,11 +123,13 @@ export default function Create() {
             class={`type-card${kind() === 'reminder' ? ' selected' : ''}`}
             onClick={() => setKind('reminder')}
           >
-            <IconBell size={26} />
+            <span class="type-icon">
+              <IconBell size={26} />
+            </span>
             <span class="type-label">Reminder</span>
             <span class="type-radio">
               <Show when={kind() === 'reminder'}>
-                <IconCheck size={14} />
+                <IconCheck size={15} />
               </Show>
             </span>
           </button>
@@ -133,6 +145,7 @@ export default function Create() {
               value={time()}
               onInput={(e) => setTime(e.currentTarget.value)}
             />
+            <IconChevronDown size={20} />
           </div>
         </Show>
 

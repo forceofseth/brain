@@ -4,14 +4,17 @@ import { api } from '../api';
 import {
   combineDateTime,
   displayTitle,
+  fullDateTime,
   subtitle,
   toTimeInputValue,
 } from '../format';
+import { showToast } from '../toaststore';
 import Sheet from '../components/Sheet';
 import Calendar from '../components/Calendar';
 import {
   IconCalendar,
   IconCheck,
+  IconChevronDown,
   IconChevronLeft,
   IconTag,
   IconTrash,
@@ -36,12 +39,12 @@ export default function NoteDetail() {
   const [editContent, setEditContent] = createSignal('');
   const [categoriesOpen, setCategoriesOpen] = createSignal(false);
   const [dateOpen, setDateOpen] = createSignal(false);
-  const [toast, setToast] = createSignal('');
 
   // --- categories sheet state ---
   const [allCategories, setAllCategories] = createSignal<CategoryCount[]>([]);
   const [selected, setSelected] = createSignal<string[]>([]);
   const [newCategory, setNewCategory] = createSignal('');
+  const [addingCategory, setAddingCategory] = createSignal(false);
 
   const openCategories = async () => {
     const n = note();
@@ -62,6 +65,7 @@ export default function NoteDetail() {
       setSelected((prev) => [...prev, name]);
     }
     setNewCategory('');
+    setAddingCategory(false);
   };
 
   const saveCategories = async () => {
@@ -125,8 +129,8 @@ export default function NoteDetail() {
     const n = note();
     if (!n) return;
     await api.updateNote(n.id, { status: 'overview' });
-    setToast('Moved to overview');
-    setTimeout(() => navigate(basePath, { replace: true }), 600);
+    showToast('Moved to overview');
+    navigate(basePath, { replace: true });
   };
 
   const toggleDone = async () => {
@@ -160,7 +164,11 @@ export default function NoteDetail() {
                   <IconTag size={20} />
                 </button>
                 <Show when={editing()}>
-                  <button class="icon-btn" onClick={saveEdit} aria-label="Save">
+                  <button
+                    class="icon-btn dark"
+                    onClick={saveEdit}
+                    aria-label="Save"
+                  >
                     <IconCheck size={20} />
                   </button>
                   <button class="icon-btn" onClick={remove} aria-label="Delete">
@@ -265,22 +273,36 @@ export default function NoteDetail() {
               )}
             </For>
           </div>
-          <div class="new-category-row">
-            <input
-              class="text-input"
-              placeholder="New category"
-              value={newCategory()}
-              onInput={(e) => setNewCategory(e.currentTarget.value)}
-              onKeyDown={(e) => e.key === 'Enter' && addNewCategory()}
-            />
+          <Show
+            when={!addingCategory()}
+            fallback={
+              <div class="new-category-row">
+                <input
+                  class="text-input"
+                  placeholder="Category name"
+                  value={newCategory()}
+                  onInput={(e) => setNewCategory(e.currentTarget.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && addNewCategory()}
+                  autofocus
+                />
+                <button
+                  class="btn-secondary"
+                  style={{ width: 'auto', padding: '12px 16px' }}
+                  onClick={addNewCategory}
+                >
+                  Add
+                </button>
+              </div>
+            }
+          >
             <button
-              class="btn-secondary"
-              style={{ width: 'auto', padding: '12px 16px' }}
-              onClick={addNewCategory}
+              class="chip dashed"
+              onClick={() => setAddingCategory(true)}
+              style={{ 'margin-top': '12px' }}
             >
-              Add
+              + New category
             </button>
-          </div>
+          </Show>
         </div>
         <div class="sheet-footer">
           <button class="btn-primary" onClick={saveCategories}>
@@ -295,6 +317,12 @@ export default function NoteDetail() {
         onClose={() => setDateOpen(false)}
         title="Date and time"
       >
+        <div class="date-summary">
+          {fullDateTime(selectedDate(), selectedTime())}
+        </div>
+        <div class="field-label" style={{ 'margin-top': 0 }}>
+          Date
+        </div>
         <Calendar selected={selectedDate()} onSelect={setSelectedDate} />
         <div class="field-label">Time</div>
         <div class="time-row">
@@ -303,6 +331,7 @@ export default function NoteDetail() {
             value={selectedTime()}
             onInput={(e) => setSelectedTime(e.currentTarget.value)}
           />
+          <IconChevronDown size={20} />
         </div>
         <div class="sheet-footer">
           <button class="btn-primary" onClick={saveDate}>
@@ -310,12 +339,6 @@ export default function NoteDetail() {
           </button>
         </div>
       </Sheet>
-
-      <Show when={toast()}>
-        <div class="toast">
-          <IconCheck size={18} /> {toast()}
-        </div>
-      </Show>
     </div>
   );
 }
