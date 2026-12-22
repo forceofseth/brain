@@ -71,11 +71,15 @@ Migration status (2026-12-22):
 - [x] 5 secrets imported into the vault as secure notes, round-trip verified
       (`brain-ssh-key`, `brain-age-private-key`, `brain-vault-pass`,
       `brain-app-token`, `brain-sos-credentials`)
-- [ ] Retrieval workflows built and tested: ssh wrapper, `mise run restore`,
-      ansible vault password from vault
-- [ ] Usages switched over to vault retrieval
-- [ ] Local files (`~/brain-secrets/*`, `~/.ssh/netcup_secondbrain`) deleted
-      **only after** the workflows above are proven
+- [x] Retrieval workflows built and tested: ssh wrapper (`~/bin/brain-ssh`),
+      `mise run restore` (`scripts/restore.sh`), ansible vault password via
+      stdin pipe into the controller container, API token via `bw get`
+- [x] Usages switched over to vault retrieval (ssh-agent load +
+      `~/bin/brain-ssh`, `~/.ssh/config` no longer references a key file)
+- [x] Local files deleted after move-aside verification (2026-12-22):
+      `~/brain-secrets/` and `~/.ssh/netcup_secondbrain` gone; plain
+      `ssh brain-server` (agent), wrapper, API token, restore drill and
+      ansible decrypt all re-verified without the files
 - [ ] `secrets.yml` retired — playbook pulls values from the vault at deploy
 - [ ] CD deploy key strategy decided with the deployment Action
 
