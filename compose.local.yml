@@ -1,0 +1,9 @@
+# Local development override for the app service.
+# Used ONLY by `mise run dev` via an explicit `docker compose -f ... -f ...` flag.
+# Deliberately NOT named docker-compose.override.yml: that filename would be
+# auto-merged by every plain `docker compose` call, including production
+# deploys on the VPS. With the explicit -f flag, only local dev ever sees this.
+services:
+  app:
+    ports:
+      - "8080:8080"
