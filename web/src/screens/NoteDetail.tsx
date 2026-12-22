@@ -182,6 +182,13 @@ export default function NoteDetail() {
               when={!editing()}
               fallback={
                 <>
+                  <Show when={n().categories.length > 0}>
+                    <div class="chips" style={{ 'margin-bottom': '14px' }}>
+                      <For each={n().categories}>
+                        {(c) => <span class="chip">{c}</span>}
+                      </For>
+                    </div>
+                  </Show>
                   <div class="detail-subtitle">{subtitle(n())}</div>
                   <input
                     class="detail-title-input"
