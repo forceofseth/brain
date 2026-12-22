@@ -1,6 +1,6 @@
 # Second Brain — Project Specification
 
-*Version 0.4.4 — backup provider switched to Exoscale SOS (Geneva zone), rotation now script-side (v0.4.4). Previous: v0.4.3 — Handy direct-to-app capture researched and parked (v0.4.3, section 6 item 8): Handy webhook paste target POSTs transcriptions straight to the app; open checks: auth header support + second hotkey. VPS: netcup 8 GB (v0.4.2, 7B constraint, upgrade path). Backups: hourly age-encrypted → SOS, 7-day rotation (v0.4.1). Setup via Ansible. AI text cleanup in phase 2. Categorization timing OPEN. A2 date extraction phase 2. Private/work: option A. Tech stack: Rust + SolidJS/TS/Vite. Weekly review DEFERRED. Daily nudge (4.6). Reminders direct at capture (4.5). App address: brain.lukaskiefer.dev (Porkbun). See `research/` notes.*
+*Version 0.5.0 — schema unified to multi-category model (categories replace category+tags; links deferred; AI proposes existing categories only). Previous: v0.4.4 — backup provider switched to Exoscale SOS (Geneva zone), rotation now script-side (v0.4.4). Previous: v0.4.3 — Handy direct-to-app capture researched and parked (v0.4.3, section 6 item 8): Handy webhook paste target POSTs transcriptions straight to the app; open checks: auth header support + second hotkey. VPS: netcup 8 GB (v0.4.2, 7B constraint, upgrade path). Backups: hourly age-encrypted → SOS, 7-day rotation (v0.4.1). Setup via Ansible. AI text cleanup in phase 2. Categorization timing OPEN. A2 date extraction phase 2. Private/work: option A. Tech stack: Rust + SolidJS/TS/Vite. Weekly review DEFERRED. Daily nudge (4.6). Reminders direct at capture (4.5). App address: brain.lukaskiefer.dev (Porkbun). See `research/` notes.*
 
 ## 1. Vision
 
@@ -15,7 +15,7 @@ Explicitly **not** Obsidian — own tooling, own storage, no lock-in.
 | MVP scope (week 1) | Capture (text + voice) on all devices → inbox → manual AI categorization |
 | Architecture | **Self-hosted VPS runs everything**: backend + database + small AI models. Laptops and phone are pure clients. No laptop backend, no Cloudflare. |
 | Note storage | **Database on the VPS** (SQLite to start, Postgres if it outgrows) + markdown export command for portability |
-| Note editing | **Web UI editing + deleting of captured notes** (content, tags, category) via `PATCH /notes/{id}` and `DELETE /notes/{id}` (delete confirmed) — included in week 1; pairs with voice capture for fixing dictation errors |
+| Note editing | **Web UI editing + deleting of captured notes** (content, categories) via `PATCH /notes/{id}` and `DELETE /notes/{id}` (delete confirmed) — included in week 1; pairs with voice capture for fixing dictation errors |
 | To-do lists | **Confirmed (v0.3.8)**: notes with markdown checkboxes (`- [ ]`), rendered as interactive checkboxes in the SolidJS UI (week 1, slice 3 — toggling PATCHes content); structured `type: todo` lists with per-item due dates → reminders (phase 2, section 4.7) |
 | Auth | **Single-user bearer token** (no accounts, v0.3.8): web UI "login" = one-time token entry → localStorage → `Authorization: Bearer` on every request; same token in Shortcut/CLI; Axum middleware validates (401 on invalid); rotation procedure in rebuild runbook (section 10) |
 | Data protection | HTTPS in transit (Caddy; `.dev` enforces HTTPS) · DB plaintext on VPS, permissions 600, non-root container — **honest limitation**: root compromise can read it; mitigated by section 10 hardening + monitoring · offsite backups **age-encrypted (public key; private key offline)** to **Exoscale SOS**, hourly, 7-day rotation (v0.4.1) · client-side E2E encryption possible phase 3 but conflicts with server-side AI (section 4.8) |
@@ -47,7 +47,7 @@ Text (on-device)    release → text pastes       search, categorize
               │   ├── REST API: capture, list, search, │
               │   │   categorize (manual trigger)      │
               │   ├── Web UI (browse / search / inbox) │
-              │   ├── SQLite (notes, tags, links)      │
+              │   ├── SQLite (notes, categories)      │
               │   ├── Ollama: categorization LLM 7–14B │
               │   ├── embedding model (phase 2)        │
               │   └── cron (phase 2: reminders→ntfy)   │
@@ -69,13 +69,13 @@ Key properties:
 
 ### 4.1 VPS backend (Rust — Axum)
 
-- `POST /notes` — capture (text; fields: content, source, optional tags). Auth: token header.
+- `POST /notes` — capture (text; fields: content, source, optional categories). Auth: token header.
 - `GET /notes`, `GET /notes/{id}` — list/view (inbox filter via `status`).
-- `PATCH /notes/{id}` — edit a captured note (content, tags, category, status). Auth: token header.
+- `PATCH /notes/{id}` — edit a captured note (content, categories, status). Auth: token header.
 - `DELETE /notes/{id}` — delete a note. Auth: token header.
 - `GET /search?q=` — text search (SQLite FTS5 to start; embeddings later).
 - `POST /categorize` — manual trigger: run the LLM over new inbox notes, return proposals.
-- `POST /categorize/{id}/apply` — apply a (possibly edited) proposal: set category/tags, status → categorized.
+- `POST /categorize/{id}/apply` — apply a (possibly edited) proposal: set categories, status → categorized.
 - Web UI: **SolidJS SPA** (TypeScript, Vite) served as static files by Axum — inbox list, note view, search, capture form, **edit form + delete button for existing notes**, categorize button with propose-and-confirm dialog. Talks to the same-origin JSON API. Installable as PWA later (phase 2).
 - `brain export` CLI — dump all notes to Markdown files with YAML frontmatter (portability / anti-lock-in).
 
@@ -83,9 +83,9 @@ Key properties:
 
 Tables (sketch):
 
-- `notes(id, content, source, space, status, created_at, updated_at, category, embedding)` — `status`: inbox / categorized; `space`: personal / work (v0.3.9)
-- `tags(id, name)`, `note_tags(note_id, tag_id)`
-- `links(id, from_note, to_note, kind, score)` — phase 2, embedding-based related-note links
+- `notes(id, content, source, space, status, note_type, due, created_at, updated_at)` — `status`: inbox / categorized; `space`: personal / work (v0.3.9)
+- `categories(id, name)`, `note_categories(note_id, category_id)` — multiple categories per note (v0.5.0)
+- `links(...)` — DEFERRED (v0.5.0 decision): embedding-based related notes revisited in phase 2; not in schema
 
 ### 4.3 Capture clients (all send text only)
 
@@ -97,7 +97,7 @@ Tables (sketch):
 
 ### 4.4 AI on the VPS
 
-- **Categorization**: Ollama serving a quantized **7B** model (candidates: Qwen 2.5 7B, Mistral 7B — Q4_K_M; benchmark on real notes during week 1; 8B/14B only after RAM upgrade, v0.4.2). Flow: load inbox note + existing categories/tags → prompt for JSON proposal → show in UI → human confirms/edits → apply. No auto-filing in MVP.
+- **Categorization**: Ollama serving a quantized **7B** model (candidates: Qwen 2.5 7B, Mistral 7B — Q4_K_M; benchmark on real notes during week 1; 8B/14B only after RAM upgrade, v0.4.2). Flow: load inbox note + existing categories (AI proposes from existing only, v0.5.0) → prompt for JSON proposal → show in UI → human confirms/edits → apply. No auto-filing in MVP.
 - **Embeddings (phase 2)**: small embedding model (nomic-embed-text / bge-small) for related-note linking and semantic search — the foundation of the later RAG phase. Research showed linking needs no LLM at all.
 - **No STT on the VPS** (decided): keeps RAM free for the LLM and audio off the server.
 
@@ -159,7 +159,7 @@ Tables (sketch):
 1. **Date extraction** (moved to phase 2 by user, v0.4.0) — during categorization the model extracts dates/times from notes → suggests a `due` date → one-tap convert to reminder (entry path 2 in 4.5).
 2. **Share-sheet capture** — iOS share sheet → Shortcut → `POST /notes` (source: `share-sheet`); stores URL and/or selected text. Nearly free given the existing Shortcut.
 3. **Ask your brain (RAG chat) — flagship** — embeddings (nomic-embed-text) + vector store (sqlite-vec) + Ollama LLM; `POST /ask` retrieves top-k chunks → answer with note citations; chat UI in the web app.
-4. **Related-notes sidebar** — `GET /notes/{id}/related` (embeddings, top-k cosine similarity) shown while viewing a note; results persisted in the `links` table.
+4. **Related-notes sidebar** — `GET /notes/{id}/related` (embeddings, top-k cosine similarity) shown while viewing a note; results persisted in the `links` table. (DEFERRED v0.5.0)
 5. **Email-to-inbox** — dedicated email account **polled via IMAP by VPS cron** (no inbound mail ports on the VPS — security); new mail → inbox note (source: `email`).
 6. **OCR capture** — **on-device first** (iOS/macOS Live Text → text → existing capture flows, consistent with the on-device media philosophy); optional VPS-side tesseract endpoint later (uploads images — off by default).
 7. **AI text cleanup/reformatting during categorization** (user interest, v0.4.1) — the categorization prompt also returns a cleaned-up version of the note text (dictation fixes, punctuation, structure); the confirm dialog shows a before/after diff; small models can over-edit, so the human confirms. Rides on the same model call.
