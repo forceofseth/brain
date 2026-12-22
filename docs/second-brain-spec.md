@@ -1,6 +1,6 @@
 # Second Brain — Project Specification
 
-*Version 0.5.0 — schema unified to multi-category model (categories replace category+tags; links deferred; AI proposes existing categories only). Previous: v0.4.4 — backup provider switched to Exoscale SOS (Geneva zone), rotation now script-side (v0.4.4). Previous: v0.4.3 — Handy direct-to-app capture researched and parked (v0.4.3, section 6 item 8): Handy webhook paste target POSTs transcriptions straight to the app; open checks: auth header support + second hotkey. VPS: netcup 8 GB (v0.4.2, 7B constraint, upgrade path). Backups: hourly age-encrypted → SOS, 7-day rotation (v0.4.1). Setup via Ansible. AI text cleanup in phase 2. Categorization timing OPEN. A2 date extraction phase 2. Private/work: option A. Tech stack: Rust + SolidJS/TS/Vite. Weekly review DEFERRED. Daily nudge (4.6). Reminders direct at capture (4.5). App address: brain.lukaskiefer.dev (Porkbun). See `research/` notes.*
+*Version 0.6.0 — personal/work space concept REMOVED entirely (schema, API, UI; one global note collection). Previous: v0.5.0 — schema unified to multi-category model (categories replace category+tags; links deferred; AI proposes existing categories only). Previous: v0.4.4 — backup provider switched to Exoscale SOS (Geneva zone), rotation now script-side (v0.4.4). Previous: v0.4.3 — Handy direct-to-app capture researched and parked (v0.4.3, section 6 item 8): Handy webhook paste target POSTs transcriptions straight to the app; open checks: auth header support + second hotkey. VPS: netcup 8 GB (v0.4.2, 7B constraint, upgrade path). Backups: hourly age-encrypted → SOS, 7-day rotation (v0.4.1). Setup via Ansible. AI text cleanup in phase 2. Categorization timing OPEN. A2 date extraction phase 2. Private/work space concept REMOVED (v0.6.0). Tech stack: Rust + SolidJS/TS/Vite. Weekly review DEFERRED. Daily nudge (4.6). Reminders direct at capture (4.5). App address: brain.lukaskiefer.dev (Porkbun). See `research/` notes.*
 
 ## 1. Vision
 
@@ -19,7 +19,7 @@ Explicitly **not** Obsidian — own tooling, own storage, no lock-in.
 | To-do lists | **Confirmed (v0.3.8)**: notes with markdown checkboxes (`- [ ]`), rendered as interactive checkboxes in the SolidJS UI (week 1, slice 3 — toggling PATCHes content); structured `type: todo` lists with per-item due dates → reminders (phase 2, section 4.7) |
 | Auth | **Single-user bearer token** (no accounts, v0.3.8): web UI "login" = one-time token entry → localStorage → `Authorization: Bearer` on every request; same token in Shortcut/CLI; Axum middleware validates (401 on invalid); rotation procedure in rebuild runbook (section 10) |
 | Data protection | HTTPS in transit (Caddy; `.dev` enforces HTTPS) · DB plaintext on VPS, permissions 600, non-root container — **honest limitation**: root compromise can read it; mitigated by section 10 hardening + monitoring · offsite backups **age-encrypted (public key; private key offline)** to **Exoscale SOS**, hourly, 7-day rotation (v0.4.1) · client-side E2E encryption possible phase 3 but conflicts with server-side AI (section 4.8) |
-| Private/work separation | **Confirmed (v0.3.9): option A** — one DB, `space` field (`personal`/`work`) on every note, UI filter/toggle in SolidJS; capture clients set space at capture (Shortcut choice / CLI `--space`); search, lists and categorization can filter by space |
+| Private/work separation | **REMOVED (v0.6.0, user decision 2026-12-22)** — the `space` concept is gone from schema, API and UI; one global note collection; categories are the only organization concept |
 | Categorization AI | Small model on the VPS (**7B quantized Q4_K_M** on the 8 GB netcup VPS — 8B/14B only after RAM upgrade — via Ollama), manual trigger — run whenever you like (e.g. daily evening filing, see 4.6), **AI proposes / human confirms** |
 | Linking related notes | Embeddings on the VPS (tiny model, e.g. nomic-embed-text) — phase 2; no LLM needed for linking |
 | Voice transcription (STT) | **On-device, per device** — audio never uploaded. Mac: **Handy** (free, open-source, offline; hotkey push-to-talk, pastes text into the active field) — already in daily use, validated. iPhone: Shortcuts "Dictate Text" — **confirmed by user testing**; optional upgrade: Whisper Notes app (drop-in). Only transcribed **text** is sent to the VPS. |
@@ -83,7 +83,7 @@ Key properties:
 
 Tables (sketch):
 
-- `notes(id, content, source, space, status, note_type, due, created_at, updated_at)` — `status`: inbox / categorized; `space`: personal / work (v0.3.9)
+- `notes(id, content, source, status, note_type, due, created_at, updated_at)` — `status`: inbox / categorized (space removed v0.6.0)
 - `categories(id, name)`, `note_categories(note_id, category_id)` — multiple categories per note (v0.5.0)
 - `links(...)` — DEFERRED (v0.5.0 decision): embedding-based related notes revisited in phase 2; not in schema
 
@@ -176,7 +176,7 @@ Tables (sketch):
 3. Categorization model choice — **constrained to 7B quantized on the 8 GB VPS (v0.4.2)**: benchmark Qwen 2.5 7B vs Mistral 7B (Q4_K_M) on real notes; 8B/14B only after RAM upgrade.
 4. ~~Backup strategy~~ — **resolved in section 9** (Litestream + daily export-to-git + restore drills).
 5. ~~Backup targets~~ — **resolved (v0.4.1): Exoscale SOS**, hourly age-encrypted full backups, 7-day rotation; git-export automation dropped.
-6. ~~Private/work separation~~ — **resolved (v0.3.9): option A** (one DB + `space` field + UI filter).
+6. ~~Private/work separation~~ — **removed entirely (v0.6.0)**: no space field, one global collection
 7. **Categorization timing** (raised by user, v0.4.1 — discuss with colleague): manual batch trigger (current spec) vs **background auto-propose on every new note** with later human confirmation (hybrid: capture stays instant, proposals waiting in inbox). Decide before slice 5.
 
 ## 8. Risks

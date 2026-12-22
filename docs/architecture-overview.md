@@ -6,7 +6,7 @@
 
 A personal, self-hosted "second brain" note app for one user. Notes and reminders are captured in seconds from iPhone, Mac, or any browser — text or voice — and land in an inbox. A local AI model later *proposes* categories for inbox notes; the human confirms. Later phases add semantic search, a RAG chat over notes, and more capture channels.
 
-Explicitly not Obsidian: own tooling, own storage, Markdown export for portability. Private and work notes live in one database, separated by a `space` field (`personal` / `work`).
+Explicitly not Obsidian: own tooling, own storage, Markdown export for portability. One global note collection; organization via categories (the personal/work space concept was removed in v0.6.0).
 
 ## 2. Architecture at a glance
 
@@ -16,7 +16,7 @@ iPhone                    Mac                    Any browser
 │ iOS Shortcut:    │     │ Handy (on-device│     │ SolidJS SPA      │
 │ text / Dictate   │     │ STT, pastes into│     │ (TypeScript,     │
 │ Text / Remind    │     │ active field)   │     │ Vite build)      │
-│ mode / space     │     │ + CLI capture   │     │                  │
+│ mode           │     │ + CLI capture   │     │                  │
 └────────┬─────────┘     └────────┬────────┘     └────────┬─────────┘
          │  HTTPS POST, text only (audio never leaves device)
          └────────────────────────┼────────────────────────┘
@@ -52,7 +52,7 @@ Design principles: all devices are pure clients (no local backends); the VPS is 
 
 ## 3. Key flows
 
-- **Capture**: Shortcut / Handy / web form / CLI → `POST /notes {content, source, space, type?, due?}` → SQLite, `status: inbox`. Reminders are stored *immediately* with their due date — independent of any later session.
+- **Capture**: Shortcut / Handy / web form / CLI → `POST /notes {content, source, type?, due?, categories?}` → SQLite, `status: inbox`. Reminders are stored *immediately* with their due date — independent of any later session.
 - **Categorization** (manual trigger, e.g. daily evening): UI button → backend loads inbox note + existing category list → Ollama `/api/generate` → JSON proposal (categories, optional suggested due date) → **human confirms/edits** → note filed. AI proposes, human disposes; no auto-filing.
 - **Reminder delivery** (phase 2): cron scans due `pending` reminders → publishes to ntfy.sh → iOS notification → tap opens the note in the web UI → Done button (or a scoped "Done" HTTP action button on Android).
 
@@ -84,7 +84,7 @@ Design principles: all devices are pure clients (no local backends); the VPS is 
 
 ## 7. Scope
 
-- **MVP (week 1)**: capture via Shortcut (text/voice/remind/space), Handy→web form, CLI, web form · inbox · list/view/edit/delete · to-do checkboxes · tags/categories · space filter · full-text search · AI categorization (propose-and-confirm) · Markdown export · foundation (VPS, hardening, auth, backups, tests, CI)
+- **MVP (week 1)**: capture via Shortcut (text/voice/remind), Handy→web form, CLI, web form · inbox · list/view/edit/delete · to-do checkboxes · tags/categories · full-text search · AI categorization (propose-and-confirm) · Markdown export · foundation (VPS, hardening, auth, backups, tests, CI)
 - **Phase 2**: reminder delivery (ntfy) + tick-off · daily categorization nudge · date extraction · share-sheet capture · email-to-inbox (IMAP poll) · OCR (on-device) · ask-your-brain RAG chat · related-notes sidebar · semantic search · PWA · structured todos · **AI text cleanup/reformatting during categorization** (before/after diff on confirm)
 - **Phase 3 / deferred**: auto-categorization above threshold · fine-tuned model · native iOS voice app · APNs · client-side E2E encryption · weekly review (deferred by user)
 
@@ -95,7 +95,7 @@ Design principles: all devices are pure clients (no local backends); the VPS is 
 ## 9. Open points (good discussion starters)
 
 1. Work-laptop policy: does the employer allow reaching a private VPS via plain HTTPS from the work device?
-2. Is separation model A (one DB + `space` field) sufficient, or should work get a fully isolated second instance on the same VPS?
+2. ~~Separation model question~~ — resolved: space concept removed entirely (v0.6.0), one global collection
 3. ~~Backup target~~ — resolved: **Exoscale SOS** (hourly, age public-key encrypted, 7-day rotation).
 4. Categorization model choice — constrained to **7B quantized (Q4_K_M)** on the 8 GB VPS (Qwen 2.5 7B vs Mistral 7B, benchmark on real notes); 8B/14B only after RAM upgrade.
 5. Hosted ntfy.sh vs self-hosted ntfy (token privacy for the "Done" action button).
