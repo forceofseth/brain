@@ -13,46 +13,15 @@ pub async fn connect_and_init(path: &str) -> Result<SqlitePool, sqlx::Error> {
     Ok(pool)
 }
 
-/// Initialize the schema. Idempotent: migrates the legacy slice-1 shape
-/// (single `category` column + tags/note_tags tables) to the unified
-/// multi-category model (v0.5.0), then creates tables if they don't exist.
-/// Safe on fresh DBs, legacy DBs, and restored old backups.
+/// Initialize the schema: enable WAL mode and create tables if needed.
+/// Pre-live the DB is disposable; schema changes get explicit migrations
+/// when going live.
 pub async fn init(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     sqlx::query("PRAGMA journal_mode = WAL;")
         .execute(pool)
         .await?;
 
-    // --- Legacy migration (slice 1 -> v0.5.0) -------------------------------
-    // Legacy DBs have a `tags` table; rename the label machinery to
-    // categories/note_categories and drop the single `category` column.
-    // Legacy single-category values are dropped (none exist in practice:
-    // every captured note had category NULL).
-    let legacy_tags: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='tags'")
-            .fetch_one(pool)
-            .await?;
-    if legacy_tags > 0 {
-        sqlx::query("ALTER TABLE tags RENAME TO categories")
-            .execute(pool)
-            .await?;
-        sqlx::query("ALTER TABLE note_tags RENAME TO note_categories")
-            .execute(pool)
-            .await?;
-        sqlx::query("ALTER TABLE note_categories RENAME COLUMN tag_id TO category_id")
-            .execute(pool)
-            .await?;
-    }
-    let legacy_column: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM pragma_table_info('notes') WHERE name='category'")
-            .fetch_one(pool)
-            .await?;
-    if legacy_column > 0 {
-        sqlx::query("ALTER TABLE notes DROP COLUMN category")
-            .execute(pool)
-            .await?;
-    }
-
-    // --- Current schema ------------------------------------------------------
+    // --- Schema ----------------------------------------------------------------
     sqlx::query(
         r#"CREATE TABLE IF NOT EXISTS notes (
             id TEXT PRIMARY KEY,
