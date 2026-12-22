@@ -1,0 +1,9 @@
+# mise tasks for the brain project.
+# Run from the repo root: mise run <task>   (list all: mise tasks)
+
+[tasks.restore]
+description = "Restore drill: download newest backup from SOS, decrypt with the age key from Bitwarden, verify the DB"
+run = "bash scripts/restore.sh"
+
+# TODO (local app run task): dev + test tasks come with the local-app-run
+# work item — they need a compose override publishing the app port locally.
