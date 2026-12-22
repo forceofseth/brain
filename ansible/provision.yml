@@ -311,7 +311,7 @@
       ansible.builtin.cron:
         name: brain hourly backup
         minute: "{{ backup_cron_minute }}"
-        job: "DATABASE_PATH=/var/lib/docker/volumes/brain_brain-data/_data/brain.db /usr/local/sbin/brain-backup.sh >> /var/log/brain-backup.log 2>&1"
+        job: "DATABASE_PATH=/var/lib/docker/volumes/brain_brain-data/_data/brain.db SOS_BUCKET={{ sos_bucket }} /usr/local/sbin/brain-backup.sh >> /var/log/brain-backup.log 2>&1"
       tags: [backup]
 
     - name: Wait for the app to become healthy (public HTTPS, checked from controller)
