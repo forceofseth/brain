@@ -197,10 +197,6 @@ export default function NoteDetail() {
                 </>
               }
             >
-              <h1 class="detail-title" onClick={startEdit}>
-                {displayTitle(n())}
-              </h1>
-              <div class="detail-subtitle">{subtitle(n())}</div>
               <Show when={n().categories.length > 0}>
                 <div class="chips" style={{ 'margin-bottom': '14px' }}>
                   <For each={n().categories}>
@@ -208,6 +204,10 @@ export default function NoteDetail() {
                   </For>
                 </div>
               </Show>
+              <h1 class="detail-title" onClick={startEdit}>
+                {displayTitle(n())}
+              </h1>
+              <div class="detail-subtitle">{subtitle(n())}</div>
               <div class="detail-content" onClick={startEdit}>
                 {n().content}
               </div>
