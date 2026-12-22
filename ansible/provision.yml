@@ -31,8 +31,9 @@
     #   age_recipient: "age1..."          # PUBLIC key only; private key stays offline
     #   sos_access_key: "..."             # only needed when backups are enabled
     #   sos_secret_key: "..."             # Exoscale IAM API key with SOS scope
-    #   sos_endpoint: "https://sos-ch-gva-1.exoscale.com"  # Geneva zone
-    #   sos_bucket: "brain-backups"
+    #   sos_endpoint: "https://sos-ch-dk-2.exo.io"         # Geneva zone
+    #   sos_region: "ch-dk-2"             # must match the endpoint zone
+    #   sos_bucket: "brain-backup"
 
   tasks:
     - name: Apt update and full upgrade
