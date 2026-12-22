@@ -921,6 +921,90 @@ h1.screen-title {
   background: var(--bg);
 }
 
+/* ---------- Confirmation dialog (iOS-alert style, reusable) ---------- */
+
+.dialog-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.35);
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  animation: fade-in 0.2s ease;
+}
+
+.dialog {
+  background: var(--bg);
+  border-radius: 20px;
+  width: 100%;
+  max-width: 320px;
+  overflow: hidden;
+  animation: dialog-pop 0.2s ease;
+}
+
+.dialog-body {
+  padding: 24px 20px 20px;
+  text-align: center;
+}
+
+.dialog-body h2 {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.3px;
+  margin-bottom: 8px;
+}
+
+.dialog-body p {
+  color: var(--secondary);
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.dialog-actions {
+  display: flex;
+  border-top: 1px solid var(--separator);
+}
+
+.dialog-actions button {
+  flex: 1;
+  padding: 15px;
+  font-size: 17px;
+  font-weight: 500;
+  color: var(--text);
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+.dialog-actions button:active {
+  background: var(--chip-light-bg);
+}
+
+.dialog-actions button + button {
+  border-left: 1px solid var(--separator);
+}
+
+.dialog-actions .confirm {
+  font-weight: 600;
+}
+
+.dialog-actions .confirm.danger {
+  color: var(--danger);
+}
+
+@keyframes dialog-pop {
+  from {
+    transform: scale(0.92);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
 /* ---------- Toast (full-width banner above the nav, like the wireframes) ---------- */
 
 .toast {

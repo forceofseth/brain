@@ -10,6 +10,7 @@ import {
 } from '../format';
 import { showToast } from '../toaststore';
 import Sheet from '../components/Sheet';
+import ConfirmDialog from '../components/ConfirmDialog';
 import Calendar from '../components/Calendar';
 import {
   IconCalendar,
@@ -39,6 +40,7 @@ export default function NoteDetail() {
   const [editContent, setEditContent] = createSignal('');
   const [categoriesOpen, setCategoriesOpen] = createSignal(false);
   const [dateOpen, setDateOpen] = createSignal(false);
+  const [confirmDelete, setConfirmDelete] = createSignal(false);
 
   // --- categories sheet state ---
   const [allCategories, setAllCategories] = createSignal<CategoryCount[]>([]);
@@ -120,9 +122,17 @@ export default function NoteDetail() {
   const remove = async () => {
     const n = note();
     if (!n) return;
-    if (!window.confirm('Delete this note permanently?')) return;
+    setConfirmDelete(false);
     await api.deleteNote(n.id);
+    showToast('Note deleted');
     navigate(basePath, { replace: true });
+  };
+
+  const deleteMessage = () => {
+    const n = note();
+    return n
+      ? `“${displayTitle(n)}” will be permanently deleted. This cannot be undone.`
+      : '';
   };
 
   const moveToOverview = async () => {
@@ -160,7 +170,7 @@ export default function NoteDetail() {
                     <IconCalendar size={20} />
                   </button>
                 </Show>
-                <button class="icon-btn" onClick={remove} aria-label="Delete">
+                <button class="icon-btn" onClick={() => setConfirmDelete(true)} aria-label="Delete">
                   <IconTrash size={20} />
                 </button>
                 <button class="icon-btn" onClick={openCategories} aria-label="Categories">
@@ -341,6 +351,15 @@ export default function NoteDetail() {
           </button>
         </div>
       </Sheet>
+
+      <ConfirmDialog
+        open={confirmDelete()}
+        title="Delete note?"
+        message={deleteMessage()}
+        confirmLabel="Delete"
+        onConfirm={remove}
+        onCancel={() => setConfirmDelete(false)}
+      />
     </div>
   );
 }
