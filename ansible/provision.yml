@@ -8,7 +8,7 @@
 #   3. ansible-playbook -i ansible/inventory.ini ansible/provision.yml \
 #        --vault-password-file <file> [--skip-tags backup]
 #
-# Backups are tagged [backup] — skip them until Backblaze B2 is configured:
+# Backups are tagged [backup] — skip them until Exoscale SOS is configured:
 #   --skip-tags backup
 #
 # Idempotent: safe to re-run for updates and for the rebuild runbook.
@@ -29,9 +29,10 @@
     #   ssh_public_key: "ssh-ed25519 AAAA... you@mac"
     #   brain_token: "<openssl rand -hex 32>"
     #   age_recipient: "age1..."          # PUBLIC key only; private key stays offline
-    #   b2_account_id: "..."              # only needed when backups are enabled
-    #   b2_application_key: "..."
-    #   b2_bucket: "brain-backups"
+    #   sos_access_key: "..."             # only needed when backups are enabled
+    #   sos_secret_key: "..."             # Exoscale IAM API key with SOS scope
+    #   sos_endpoint: "https://sos-ch-gva-1.exoscale.com"  # Geneva zone
+    #   sos_bucket: "brain-backups"
 
   tasks:
     - name: Apt update and full upgrade
@@ -280,7 +281,7 @@
         mode: "0644"
       tags: [backup]
 
-    - name: Configure rclone for Backblaze B2
+    - name: Configure rclone for Exoscale SOS
       ansible.builtin.template:
         src: templates/rclone.conf.j2
         dest: /root/.config/rclone/rclone.conf
@@ -295,7 +296,7 @@
         mode: "0755"
       tags: [backup]
 
-    - name: Hourly encrypted backup to Backblaze B2
+    - name: Hourly encrypted backup to Exoscale SOS
       # NOTE: the DB lives in the docker volume on the HOST, not at /data
       # (that path exists only inside the app container). Compose project
       # "brain" (from app_dir /opt/brain) -> volume brain_brain-data.

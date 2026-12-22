@@ -1,19 +1,21 @@
 # Backup & restore runbook
 
-Backup design (spec v0.4.1): hourly cron on the server takes a consistent
-SQLite snapshot (`VACUUM INTO`), encrypts it with **age** to a **public key**
-(the private key stays offline in your password manager), and uploads to
-**Backblaze B2**. The B2 bucket lifecycle rule deletes objects older than
-**7 days** automatically.
+Backup design (spec v0.4.1; provider switched to Exoscale SOS in v0.4.4): hourly
+cron on the server takes a consistent SQLite snapshot (`VACUUM INTO`), encrypts
+it with **age** to a **public key** (the private key stays offline in your
+password manager), and uploads to **Exoscale SOS** (S3-compatible object
+storage, Geneva zone). After each upload the script deletes backups older than
+**7 days** (`rclone delete --min-age 7d`) — rotation is script-side, no bucket
+lifecycle rule required.
 
 ## What lives where
 
 | Item | Location |
 |---|---|
-| Encrypted backups | Backblaze B2 bucket `brain-backups` (lifecycle: 7 days, Object Lock on) |
+| Encrypted backups | Exoscale SOS bucket `brain-backups` (Geneva zone; 7-day rotation by script) |
 | age **public** key | `/etc/brain/age-recipient.txt` on the server |
 | age **private** key | Offline, in your password manager — never on the server |
-| B2 credentials | `/root/.config/rclone/rclone.conf` on the server (bucket-scoped app key) |
+| SOS credentials | `/root/.config/rclone/rclone.conf` on the server (IAM API key, SOS scope) |
 | Backup script | `/usr/local/sbin/brain-backup.sh` (cron: hourly, minute 7) |
 | Backup log | `/var/log/brain-backup.log` |
 
@@ -21,7 +23,7 @@ SQLite snapshot (`VACUUM INTO`), encrypts it with **age** to a **public key**
 
 ```bash
 # 1. On any machine with rclone + age configured:
-rclone copy b2:brain-backups/ ./restore/ --include "*.age"
+rclone copy sos:brain-backups/ ./restore/ --include "*.age"
 
 # 2. Pick the newest backup and decrypt with your OFFLINE private key:
 age -d -i ~/offline/age-private-key.txt ./restore/brain-<timestamp>.db.age > brain.db
@@ -41,7 +43,7 @@ curl -H "Authorization: Bearer $BRAIN_TOKEN" https://brain.lukaskiefer.dev/notes
 A backup that has never been restored is a hypothesis, not a backup.
 Once a quarter:
 
-1. Download the newest backup from B2 to your Mac.
+1. Download the newest backup from SOS to your Mac.
 2. Decrypt it with the offline private key.
 3. Open the SQLite file (`sqlite3 brain.db "SELECT COUNT(*) FROM notes;"`) and
    spot-check a few notes.

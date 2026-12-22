@@ -13,7 +13,7 @@ Architecture overview: [docs/architecture-overview.md](docs/architecture-overvie
 - **Frontend**: SolidJS + TypeScript + Vite SPA (slice 3 — not yet included)
 - **AI**: Ollama on the same VPS, localhost-only (slice 5)
 - **Infra**: Docker + Caddy (automatic HTTPS) + Ansible provisioning
-- **Backups**: hourly cron → age-encrypted (public key) → Backblaze B2, 7-day rotation
+- **Backups**: hourly cron → age-encrypted (public key) → Exoscale SOS, 7-day rotation
 - **CI**: GitHub Actions — fmt, clippy, tests, e2e, docker build on every push
 
 ## Repo layout
@@ -66,7 +66,7 @@ API details: [docs/design.md](docs/design.md)
 2. `cp ansible/inventory.ini.example ansible/inventory.ini` — fill in the server IP.
 3. Create `ansible/secrets.yml` with `ansible-vault` containing:
    `ssh_public_key`, `brain_token`, `age_recipient` (public key),
-   `b2_account_id`, `b2_application_key`, `b2_bucket`.
+   `sos_access_key`, `sos_secret_key`, `sos_endpoint`, `sos_bucket`.
 4. Run: `ansible-playbook -i ansible/inventory.ini ansible/provision.yml --ask-vault-pass`
 
 The playbook hardens the server (key-only SSH, UFW, fail2ban, auto-updates,

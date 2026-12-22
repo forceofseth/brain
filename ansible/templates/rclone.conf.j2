@@ -1,4 +1,9 @@
-[b2]
-type = b2
-account = {{ b2_account_id }}
-key = {{ b2_application_key }}
+[sos]
+type = s3
+provider = Other
+access_key_id = {{ sos_access_key }}
+secret_access_key = {{ sos_secret_key }}
+endpoint = {{ sos_endpoint }}
+region = us-east-1
+force_path_style = true
+acl = private

@@ -1,6 +1,6 @@
 # Second Brain — Project Specification
 
-*Version 0.4.3 — Handy direct-to-app capture researched and parked (v0.4.3, section 6 item 8): Handy webhook paste target POSTs transcriptions straight to the app; open checks: auth header support + second hotkey. VPS: netcup 8 GB (v0.4.2, 7B constraint, upgrade path). Backups: hourly age-encrypted → B2, 7-day rotation (v0.4.1). Setup via Ansible. AI text cleanup in phase 2. Categorization timing OPEN. A2 date extraction phase 2. Private/work: option A. Tech stack: Rust + SolidJS/TS/Vite. Weekly review DEFERRED. Daily nudge (4.6). Reminders direct at capture (4.5). App address: brain.lukaskiefer.dev (Porkbun). See `research/` notes.*
+*Version 0.4.4 — backup provider switched to Exoscale SOS (Geneva zone), rotation now script-side (v0.4.4). Previous: v0.4.3 — Handy direct-to-app capture researched and parked (v0.4.3, section 6 item 8): Handy webhook paste target POSTs transcriptions straight to the app; open checks: auth header support + second hotkey. VPS: netcup 8 GB (v0.4.2, 7B constraint, upgrade path). Backups: hourly age-encrypted → SOS, 7-day rotation (v0.4.1). Setup via Ansible. AI text cleanup in phase 2. Categorization timing OPEN. A2 date extraction phase 2. Private/work: option A. Tech stack: Rust + SolidJS/TS/Vite. Weekly review DEFERRED. Daily nudge (4.6). Reminders direct at capture (4.5). App address: brain.lukaskiefer.dev (Porkbun). See `research/` notes.*
 
 ## 1. Vision
 
@@ -18,7 +18,7 @@ Explicitly **not** Obsidian — own tooling, own storage, no lock-in.
 | Note editing | **Web UI editing + deleting of captured notes** (content, tags, category) via `PATCH /notes/{id}` and `DELETE /notes/{id}` (delete confirmed) — included in week 1; pairs with voice capture for fixing dictation errors |
 | To-do lists | **Confirmed (v0.3.8)**: notes with markdown checkboxes (`- [ ]`), rendered as interactive checkboxes in the SolidJS UI (week 1, slice 3 — toggling PATCHes content); structured `type: todo` lists with per-item due dates → reminders (phase 2, section 4.7) |
 | Auth | **Single-user bearer token** (no accounts, v0.3.8): web UI "login" = one-time token entry → localStorage → `Authorization: Bearer` on every request; same token in Shortcut/CLI; Axum middleware validates (401 on invalid); rotation procedure in rebuild runbook (section 10) |
-| Data protection | HTTPS in transit (Caddy; `.dev` enforces HTTPS) · DB plaintext on VPS, permissions 600, non-root container — **honest limitation**: root compromise can read it; mitigated by section 10 hardening + monitoring · offsite backups **age-encrypted (public key; private key offline)** to **Backblaze B2**, hourly, 7-day lifecycle rotation (v0.4.1) · client-side E2E encryption possible phase 3 but conflicts with server-side AI (section 4.8) |
+| Data protection | HTTPS in transit (Caddy; `.dev` enforces HTTPS) · DB plaintext on VPS, permissions 600, non-root container — **honest limitation**: root compromise can read it; mitigated by section 10 hardening + monitoring · offsite backups **age-encrypted (public key; private key offline)** to **Exoscale SOS**, hourly, 7-day rotation (v0.4.1) · client-side E2E encryption possible phase 3 but conflicts with server-side AI (section 4.8) |
 | Private/work separation | **Confirmed (v0.3.9): option A** — one DB, `space` field (`personal`/`work`) on every note, UI filter/toggle in SolidJS; capture clients set space at capture (Shortcut choice / CLI `--space`); search, lists and categorization can filter by space |
 | Categorization AI | Small model on the VPS (**7B quantized Q4_K_M** on the 8 GB netcup VPS — 8B/14B only after RAM upgrade — via Ollama), manual trigger — run whenever you like (e.g. daily evening filing, see 4.6), **AI proposes / human confirms** |
 | Linking related notes | Embeddings on the VPS (tiny model, e.g. nomic-embed-text) — phase 2; no LLM needed for linking |
@@ -26,7 +26,7 @@ Explicitly **not** Obsidian — own tooling, own storage, no lock-in.
 | Reminders | **Captured directly at capture time** (Shortcut "Remind" mode / CLI `--remind`), stored immediately with `due` — **independent of categorization** (section 4.5). Phase 2 delivery: VPS cron fires due reminders → ntfy.sh → iOS. AI date extraction only *suggests* due dates |
 | Phase 2 priorities | **Confirmed by user**: share-sheet capture, email-to-inbox, OCR capture, ask-your-brain (RAG chat), related-notes sidebar; **date extraction moved to phase 2 (v0.4.0)** |
 | Tech stack | **Backend: Rust** (user preference, v0.3.6 — validated): **Axum** + **SQLx** (SQLite) + **reqwest / ollama-rs** (Ollama HTTP API) + **fastembed / sqlite-vec** (embeddings, phase 2) + tokio cron; single static binary. **Frontend: SolidJS + TypeScript + Vite SPA** (user preference, v0.3.7) — built to static files in a Docker multi-stage build, served by Axum (`ServeDir`), same-origin JSON API; Askama dropped (no SSR needed for an auth-gated personal app; SolidStart in maintenance mode as of Solid 2.0). Auth token in localStorage → `Authorization` header (XSS trade-off accepted for personal app; httpOnly cookie optional later). Caveat: phase-3 fine-tuning tooling is Python-centric — separate side script, never in the backend |
-| Expected cost | **~€8.63/month: netcup VPS Lite 2 G12.5s — 4 shared vCores, 8 GB RAM, 160 GB SSD (chosen v0.4.2; 3-month min. contract; upgrade path exists)**. Constraint: 7B quantized LLM + 2–4 GB swap. Domain: own (€0). STT: €0. Backups (B2): ~€0–5/month |
+| Expected cost | **~€8.63/month: netcup VPS Lite 2 G12.5s — 4 shared vCores, 8 GB RAM, 160 GB SSD (chosen v0.4.2; 3-month min. contract; upgrade path exists)**. Constraint: 7B quantized LLM + 2–4 GB swap. Domain: own (€0). STT: €0. Backups (Exoscale SOS): ~€0/month |
 | Domain | **`brain.lukaskiefer.dev`** (registrar: **Porkbun** — includes free WHOIS privacy; spelling confirmed by user). Subdomain A-record → VPS IP; `DOMAIN` in `.env`; Caddy auto-HTTPS. `.dev` TLD is HSTS-preloaded (browsers require HTTPS) — aligns with the Caddy setup; port 80 stays open for Let's Encrypt validation. Stable across VPS rebuilds: only the DNS record changes, Shortcut/CLI configs keep working. Free fallback if ever needed: `https://<ip>.sslip.io` |
 
 ## 3. Architecture
@@ -134,7 +134,7 @@ Tables (sketch):
 - **AuthN**: single-user bearer token (no user accounts). "Login" in the web UI = enter the token once → stored in localStorage → sent as `Authorization: Bearer <token>` on every API request; Axum middleware rejects missing/invalid tokens (401). The same token lives in the iOS Shortcut and CLI configs. Rotation procedure: rebuild runbook (section 10).
 - **In transit**: HTTPS everywhere via Caddy (Let's Encrypt); the `.dev` TLD enforces HTTPS in browsers.
 - **At rest (honest)**: the SQLite file on the VPS is plaintext, permissions 600, owned by the non-root app user. Server-side encryption at rest has limited value — the app must decrypt at runtime, so the key lives on the same server; anyone with root (including a full compromise) can read the data. What actually protects the data: section 10 hardening (small attack surface, auto-patching, monitoring) + section 9 offsite immutable backups.
-- **Offsite backups**: age-encrypted (**public-key** — private key offline) before leaving the VPS, stored on Backblaze B2 with Object Lock / lifecycle rotation (v0.4.1).
+- **Offsite backups**: age-encrypted (**public-key** — private key offline) before leaving the VPS, stored on Exoscale SOS with 7-day rotation (v0.4.1).
 - **Client-side E2E encryption** (notes encrypted in the SolidJS frontend, key never leaves the device) is a phase-3 option — but it conflicts with server-side AI (categorization, search, RAG need plaintext on the server). Decision deferred; default is server-side plaintext + strong access control.
 
 ## 5. MVP scope — week 1
@@ -147,7 +147,7 @@ Tables (sketch):
 - SolidJS web UI (SPA): list / view / search / capture / inbox / **edit + delete notes**
 - To-do lists: markdown checkboxes rendered as interactive checkboxes in the web UI (4.7)
 - Categorization: manual command, small model via Ollama, propose-and-confirm flow
-- `brain export` markdown dump (on-demand portability) + **hourly age-encrypted full backups to Backblaze B2, 7-day rotation** + restore drills (see section 9)
+- `brain export` markdown dump (on-demand portability) + **hourly age-encrypted full backups to Exoscale SOS, 7-day rotation** + restore drills (see section 9)
 - CI pipeline (GitHub Actions): lint + unit tests + end-to-end tests on every push (see section 9)
 
 **Out (later phases):** embeddings linking, semantic search/RAG, reminders + ntfy, native iOS voice app, auto-categorization, fine-tuning.
@@ -175,7 +175,7 @@ Tables (sketch):
 2. SQLite vs Postgres — start SQLite, migrate only if needed.
 3. Categorization model choice — **constrained to 7B quantized on the 8 GB VPS (v0.4.2)**: benchmark Qwen 2.5 7B vs Mistral 7B (Q4_K_M) on real notes; 8B/14B only after RAM upgrade.
 4. ~~Backup strategy~~ — **resolved in section 9** (Litestream + daily export-to-git + restore drills).
-5. ~~Backup targets~~ — **resolved (v0.4.1): Backblaze B2**, hourly age-encrypted full backups, 7-day lifecycle rotation; git-export automation dropped.
+5. ~~Backup targets~~ — **resolved (v0.4.1): Exoscale SOS**, hourly age-encrypted full backups, 7-day rotation; git-export automation dropped.
 6. ~~Private/work separation~~ — **resolved (v0.3.9): option A** (one DB + `space` field + UI filter).
 7. **Categorization timing** (raised by user, v0.4.1 — discuss with colleague): manual batch trigger (current spec) vs **background auto-propose on every new note** with later human confirmation (hybrid: capture stays instant, proposals waiting in inbox). Decide before slice 5.
 
@@ -183,7 +183,7 @@ Tables (sketch):
 
 - **Database lock-in** (accepted decision) → mitigated by `brain export` from day one + regular offsite backups.
 - **VPS ops burden** (updates, security, monitoring) → Docker, unattended security updates, keep the attack surface minimal (token auth, HTTPS only).
-- **Single point of failure** → hourly age-encrypted offsite backups to Backblaze B2 with 7-day rotation + on-demand Markdown exports + tested restore drills (section 9). Accepted trade-off: up to 1 h of data loss on total VPS loss.
+- **Single point of failure** → hourly age-encrypted offsite backups to Exoscale SOS with 7-day rotation + on-demand Markdown exports + tested restore drills (section 9). Accepted trade-off: up to 1 h of data loss on total VPS loss.
 - **Bad deploy breaks the app** → CI gate (only green commits deployed) + previous docker image kept tagged for instant rollback.
 - **Small-model categorization quality** → propose-and-confirm flow, prompt iteration, constrained label set; cloud API fallback remains possible later.
 - **VPS compromise / break-in** → hardening checklist (section 10) + immutable offsite backups + rebuild-from-scratch runbook; data survives via section 9 layers.
@@ -195,10 +195,10 @@ Principle: nothing can be guaranteed unbreakable; the goal is that regressions a
 
 ### 9.1 Backup strategy (user design, v0.4.1)
 
-1. **Hourly full backup via cron** — every hour: take a consistent SQLite snapshot (`VACUUM INTO` / backup API — never copy a live DB file) → **age-encrypt to a public key** (the VPS holds only the *public* key; the private key stays offline in your password manager, so even a root compromise cannot decrypt backups) → upload to **Backblaze B2** (S3-compatible) via rclone/aws CLI with a bucket-scoped application key.
-2. **Rotation**: B2 bucket **lifecycle rules** automatically delete objects older than **7 days** — no deletion cron needed. Accepted trade-off vs Litestream: RPO up to 1 hour instead of seconds; a full backup each hour is trivial at personal DB sizes.
+1. **Hourly full backup via cron** — every hour: take a consistent SQLite snapshot (`VACUUM INTO` / backup API — never copy a live DB file) → **age-encrypt to a public key** (the VPS holds only the *public* key; the private key stays offline in your password manager, so even a root compromise cannot decrypt backups) → upload to **Exoscale SOS** (S3-compatible) via rclone/aws CLI with an SOS-scoped IAM API key.
+2. **Rotation**: the backup script deletes backups older than **7 days** after each upload (`rclone delete --min-age 7d`) — no bucket lifecycle rule needed. Accepted trade-off vs Litestream: RPO up to 1 hour instead of seconds; a full backup each hour is trivial at personal DB sizes.
 3. **Markdown export** (`brain export`) remains as an **on-demand portability feature** (anti-lock-in); the automated daily git-repo push is dropped (user decision v0.4.1).
-4. **Restore drills** — after setup and quarterly: download from B2, decrypt with the offline private key, restore to a fresh environment, verify notes are intact. *A backup that has never been restored is a hypothesis, not a backup.*
+4. **Restore drills** — after setup and quarterly: download from SOS, decrypt with the offline private key, restore to a fresh environment, verify notes are intact. *A backup that has never been restored is a hypothesis, not a backup.*
 
 ### 9.2 Tests
 
@@ -245,5 +245,5 @@ Threat model: someone breaks into the VPS to **read or delete notes**, or **abus
 1. Destroy the VPS, provision a fresh one (immutable infrastructure mindset — never "clean up" a compromised host)
 2. Update the A record for `brain.lukaskiefer.dev` at Porkbun to the new IP (Shortcut/CLI configs keep working unchanged)
 3. Run the Ansible playbook (P0 hardening included)
-4. Restore data from section 9 backups (download from B2, decrypt with the offline age private key)
+4. Restore data from section 9 backups (download from SOS, decrypt with the offline age private key)
 5. Rotate the app token everywhere (Shortcut, CLI configs)

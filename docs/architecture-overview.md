@@ -42,7 +42,7 @@ iPhone                    Mac                    Any browser
               │  cron: reminders→ntfy (ph 2), daily nudge,  │
               │        backups, email poll (ph 2)           │
               │  cron hourly ── age-encrypted full backup  │
-              │        → Backblaze B2, 7-day rotation       │
+              │        → Exoscale SOS, 7-day rotation       │
               └─────────────────────────────────────────────┘
                                   │
                     on-demand Markdown export ──> portability (manual)
@@ -67,7 +67,7 @@ Design principles: all devices are pure clients (no local backends); the VPS is 
 | Speech-to-text | On-device: Handy (macOS), iOS Dictate Text | Privacy, speed, €0 server cost; upgrade path: Whisper Notes app (drop-in) |
 | TLS/proxy | Caddy, automatic Let's Encrypt | Zero-config HTTPS; `.dev` TLD is HSTS-preloaded |
 | Push (ph 2) | ntfy.sh | Simple pub/sub to iOS; supports action buttons |
-| Backups | Hourly cron: consistent SQLite snapshot → **age public-key encryption** (private key offline) → **Backblaze B2**, 7-day lifecycle rotation + Object Lock; on-demand Markdown export for portability | Private key never on server; RPO ≤ 1 h (accepted trade-off) |
+| Backups | Hourly cron: consistent SQLite snapshot → **age public-key encryption** (private key offline) → **Exoscale SOS**, 7-day rotation; on-demand Markdown export for portability | Private key never on server; RPO ≤ 1 h (accepted trade-off) |
 
 ## 5. Security model
 
@@ -75,11 +75,11 @@ Design principles: all devices are pure clients (no local backends); the VPS is 
 - **In transit**: HTTPS everywhere; `.dev` enforces HTTPS in browsers.
 - **Hardening (setup-day, via Ansible playbook — idempotent, also used for deploys and rebuilds)**: key-only SSH, no root login; default-deny firewall (Hetzner Cloud Firewall + UFW) leaving only 22/80/443; **Ollama bound to 127.0.0.1** (its API has no authentication — critical); fail2ban; unattended security upgrades; non-root containers; `.env` never committed.
 - **At rest (honest limitation)**: SQLite file is plaintext on the VPS (permissions 600). Server-side encryption at rest has limited value — the app must decrypt at runtime, so the key lives on the same host; root compromise can read the data. Mitigations: hardening + monitoring + **immutable, encrypted offsite backups**. Client-side E2E encryption is a phase-3 option but conflicts with server-side AI.
-- **If compromised**: rebuild runbook — destroy VPS → provision fresh → update DNS A record → run Ansible playbook → restore from B2 backups (decrypt with offline private key) → rotate token. ~1 hour, no data loss.
+- **If compromised**: rebuild runbook — destroy VPS → provision fresh → update DNS A record → run Ansible playbook → restore from SOS backups (decrypt with offline private key) → rotate token. ~1 hour, no data loss.
 
 ## 6. Reliability
 
-- **Backups**: hourly cron full backup — consistent SQLite snapshot (`VACUUM INTO`) → age-encrypted (public key only on server; private key offline in password manager) → Backblaze B2 with 7-day lifecycle rotation and Object Lock; on-demand Markdown export for portability; quarterly restore drills. Accepted trade-off: RPO up to 1 hour vs Litestream's seconds.
+- **Backups**: hourly cron full backup — consistent SQLite snapshot (`VACUUM INTO`) → age-encrypted (public key only on server; private key offline in password manager) → Exoscale SOS with 7-day rotation; on-demand Markdown export for portability; quarterly restore drills. Accepted trade-off: RPO up to 1 hour vs Litestream's seconds.
 - **CI on every push** (GitHub Actions): `cargo fmt`/`clippy`/`test` + frontend build + end-to-end test against an ephemeral docker-compose stack (never touches production). Only green commits deploy; previous image stays tagged for one-command rollback.
 
 ## 7. Scope
@@ -90,13 +90,13 @@ Design principles: all devices are pure clients (no local backends); the VPS is 
 
 ## 8. Costs
 
-~€8.63/month VPS (netcup VPS Lite 2 G12.5s, 8 GB RAM / 4 shared vCores, 3-month min. contract, upgrade path) + ~€0–5/month backup storage (B2). Constraint: 7B quantized LLM + 2–4 GB swap; 8B/14B after RAM upgrade. Domain already owned. STT €0 (on-device). AI €0 (local models). No per-call API costs anywhere.
+~€8.63/month VPS (netcup VPS Lite 2 G12.5s, 8 GB RAM / 4 shared vCores, 3-month min. contract, upgrade path) + ~€0/month backup storage (Exoscale SOS). Constraint: 7B quantized LLM + 2–4 GB swap; 8B/14B after RAM upgrade. Domain already owned. STT €0 (on-device). AI €0 (local models). No per-call API costs anywhere.
 
 ## 9. Open points (good discussion starters)
 
 1. Work-laptop policy: does the employer allow reaching a private VPS via plain HTTPS from the work device?
 2. Is separation model A (one DB + `space` field) sufficient, or should work get a fully isolated second instance on the same VPS?
-3. ~~Backup target~~ — resolved: **Backblaze B2** (hourly, age public-key encrypted, 7-day rotation).
+3. ~~Backup target~~ — resolved: **Exoscale SOS** (hourly, age public-key encrypted, 7-day rotation).
 4. Categorization model choice — constrained to **7B quantized (Q4_K_M)** on the 8 GB VPS (Qwen 2.5 7B vs Mistral 7B, benchmark on real notes); 8B/14B only after RAM upgrade.
 5. Hosted ntfy.sh vs self-hosted ntfy (token privacy for the "Done" action button).
 6. E2E encryption vs server-side AI — the fundamental trade-off to revisit in phase 3.
