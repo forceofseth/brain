@@ -96,7 +96,6 @@ async fn capture_list_get_patch_delete_roundtrip() {
         Some(json!({
             "content": "hello brain",
             "source": "e2e",
-            "space": "personal",
             "categories": ["alpha", "beta"]
         })),
         true,
@@ -109,6 +108,7 @@ async fn capture_list_get_patch_delete_roundtrip() {
     assert_eq!(created["categories"], json!(["alpha", "beta"]));
     assert!(created.get("category").is_none());
     assert!(created.get("tags").is_none());
+    assert!(created.get("space").is_none());
 
     // list (includes categories per note)
     let (status, list) = call(&app, "GET", "/notes", None, true).await;
@@ -149,13 +149,13 @@ async fn capture_list_get_patch_delete_roundtrip() {
 }
 
 #[tokio::test]
-async fn categories_endpoint_counts_per_space() {
+async fn categories_endpoint_counts() {
     let (app, _dir) = test_app().await;
     call(
         &app,
         "POST",
         "/notes",
-        Some(json!({"content": "a", "space": "personal", "categories": ["finance"]})),
+        Some(json!({"content": "a", "categories": ["finance"]})),
         true,
     )
     .await;
@@ -163,7 +163,7 @@ async fn categories_endpoint_counts_per_space() {
         &app,
         "POST",
         "/notes",
-        Some(json!({"content": "b", "space": "work", "categories": ["finance", "projects"]})),
+        Some(json!({"content": "b", "categories": ["finance", "projects"]})),
         true,
     )
     .await;
@@ -177,50 +177,6 @@ async fn categories_endpoint_counts_per_space() {
     assert_eq!(arr[0]["count"], json!(2));
     assert_eq!(arr[1]["name"], "projects");
     assert_eq!(arr[1]["count"], json!(1));
-
-    // counts restricted to one space
-    let (status, work) = call(&app, "GET", "/categories?space=work", None, true).await;
-    assert_eq!(status, StatusCode::OK);
-    let arr = work.as_array().unwrap();
-    assert_eq!(arr[0]["name"], "finance");
-    assert_eq!(arr[0]["count"], json!(1));
-    assert_eq!(arr[1]["name"], "projects");
-    assert_eq!(arr[1]["count"], json!(1));
-
-    // invalid space rejected
-    let (status, _) = call(&app, "GET", "/categories?space=bogus", None, true).await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
-}
-
-#[tokio::test]
-async fn space_filter_works() {
-    let (app, _dir) = test_app().await;
-    call(
-        &app,
-        "POST",
-        "/notes",
-        Some(json!({"content": "private", "space": "personal"})),
-        true,
-    )
-    .await;
-    call(
-        &app,
-        "POST",
-        "/notes",
-        Some(json!({"content": "business", "space": "work"})),
-        true,
-    )
-    .await;
-
-    let (status, work) = call(&app, "GET", "/notes?space=work", None, true).await;
-    assert_eq!(status, StatusCode::OK);
-    let arr = work.as_array().unwrap();
-    assert_eq!(arr.len(), 1);
-    assert_eq!(arr[0]["space"], "work");
-    assert_eq!(arr[0]["content"], "business");
-
-    let (_, all) = call(&app, "GET", "/notes", None, true).await;
-    assert_eq!(all.as_array().unwrap().len(), 2);
 }
 
 #[tokio::test]
@@ -283,16 +239,6 @@ async fn reminder_requires_due() {
 #[tokio::test]
 async fn invalid_values_rejected() {
     let (app, _dir) = test_app().await;
-
-    let (status, _) = call(
-        &app,
-        "POST",
-        "/notes",
-        Some(json!({"content": "x", "space": "secret"})),
-        true,
-    )
-    .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
 
     let (status, _) = call(&app, "POST", "/notes", Some(json!({"content": "  "})), true).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);

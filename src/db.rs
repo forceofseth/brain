@@ -27,7 +27,6 @@ pub async fn init(pool: &SqlitePool) -> Result<(), sqlx::Error> {
             id TEXT PRIMARY KEY,
             content TEXT NOT NULL,
             source TEXT NOT NULL DEFAULT 'web',
-            space TEXT NOT NULL DEFAULT 'personal',
             status TEXT NOT NULL DEFAULT 'inbox',
             note_type TEXT NOT NULL DEFAULT 'note',
             due TEXT,
@@ -102,20 +101,14 @@ pub async fn categories_for(pool: &SqlitePool, note_id: &str) -> Result<Vec<Stri
     Ok(rows.into_iter().map(|r| r.0).collect())
 }
 
-/// All categories with note counts, optionally restricted to one space.
-pub async fn list_categories(
-    pool: &SqlitePool,
-    space: Option<&str>,
-) -> Result<Vec<(String, i64)>, sqlx::Error> {
+/// All categories with note counts.
+pub async fn list_categories(pool: &SqlitePool) -> Result<Vec<(String, i64)>, sqlx::Error> {
     let rows = sqlx::query_as::<_, (String, i64)>(
-        "SELECT c.name, COUNT(n.id) FROM categories c
+        "SELECT c.name, COUNT(nc.note_id) FROM categories c
          LEFT JOIN note_categories nc ON nc.category_id = c.id
-         LEFT JOIN notes n ON n.id = nc.note_id AND (? IS NULL OR n.space = ?)
          GROUP BY c.id
          ORDER BY c.name",
     )
-    .bind(space)
-    .bind(space)
     .fetch_all(pool)
     .await?;
     Ok(rows)

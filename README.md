@@ -44,15 +44,15 @@ TOKEN=...  # from .env
 # capture a note
 curl -X POST http://127.0.0.1:8080/notes \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d '{"content":"hello brain","source":"cli","space":"personal","categories":["test"]}'
+  -d '{"content":"hello brain","source":"cli","categories":["test"]}'
 
 # capture a reminder (due required)
 curl -X POST http://127.0.0.1:8080/notes \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   -d '{"content":"call Sarah","type":"reminder","due":"2026-01-16T15:00:00Z"}'
 
-# list inbox, work space only
-curl "http://127.0.0.1:8080/notes?status=inbox&space=work" -H "Authorization: Bearer $TOKEN"
+# list inbox only
+curl "http://127.0.0.1:8080/notes?status=inbox" -H "Authorization: Bearer $TOKEN"
 
 # end-to-end test against a running instance
 BASE_URL=http://127.0.0.1:8080 BRAIN_TOKEN=$TOKEN bash scripts/e2e.sh

@@ -9,8 +9,8 @@ use uuid::Uuid;
 use crate::{
     db,
     models::{
-        validate_space, validate_status, validate_type, CategoriesQuery, CategoryCount, CreateNote,
-        ListQuery, Note, NoteWithCategories, UpdateNote,
+        validate_status, validate_type, CategoryCount, CreateNote, ListQuery, Note,
+        NoteWithCategories, UpdateNote,
     },
     AppState,
 };
@@ -42,9 +42,6 @@ pub async fn create_note(
     if payload.content.trim().is_empty() {
         return Err(bad_request("content must not be empty"));
     }
-    if !validate_space(&payload.space) {
-        return Err(bad_request("space must be 'personal' or 'work'"));
-    }
     if !validate_type(&payload.note_type) {
         return Err(bad_request("type must be 'note', 'reminder' or 'todo'"));
     }
@@ -56,14 +53,13 @@ pub async fn create_note(
     let now = Utc::now().to_rfc3339();
     let note = sqlx::query_as::<_, Note>(
         r#"INSERT INTO notes
-           (id, content, source, space, status, note_type, due, created_at, updated_at)
-           VALUES (?, ?, ?, ?, 'inbox', ?, ?, ?, ?)
+           (id, content, source, status, note_type, due, created_at, updated_at)
+           VALUES (?, ?, ?, 'inbox', ?, ?, ?, ?)
            RETURNING *"#,
     )
     .bind(&id)
     .bind(&payload.content)
     .bind(&payload.source)
-    .bind(&payload.space)
     .bind(&payload.note_type)
     .bind(&payload.due)
     .bind(&now)
@@ -84,7 +80,7 @@ pub async fn create_note(
     ))
 }
 
-/// GET /notes?status=&space= — list notes, newest first, with categories.
+/// GET /notes?status= — list notes, newest first, with categories.
 pub async fn list_notes(
     State(state): State<AppState>,
     Query(q): Query<ListQuery>,
@@ -93,16 +89,10 @@ pub async fn list_notes(
     if q.status.is_some() {
         sql.push_str(" AND status = ?");
     }
-    if q.space.is_some() {
-        sql.push_str(" AND space = ?");
-    }
     sql.push_str(" ORDER BY created_at DESC");
 
     let mut query = sqlx::query_as::<_, Note>(&sql);
     if let Some(s) = &q.status {
-        query = query.bind(s);
-    }
-    if let Some(s) = &q.space {
         query = query.bind(s);
     }
     let notes = query.fetch_all(&state.pool).await.map_err(internal)?;
@@ -148,10 +138,6 @@ pub async fn update_note(
     if content.trim().is_empty() {
         return Err(bad_request("content must not be empty"));
     }
-    let space = payload.space.unwrap_or(existing.space);
-    if !validate_space(&space) {
-        return Err(bad_request("space must be 'personal' or 'work'"));
-    }
     let status = payload.status.unwrap_or(existing.status);
     if !validate_status(&status) {
         return Err(bad_request("status must be 'inbox' or 'categorized'"));
@@ -161,12 +147,11 @@ pub async fn update_note(
 
     let note = sqlx::query_as::<_, Note>(
         r#"UPDATE notes
-           SET content = ?, space = ?, status = ?, due = ?, updated_at = ?
+           SET content = ?, status = ?, due = ?, updated_at = ?
            WHERE id = ?
            RETURNING *"#,
     )
     .bind(&content)
-    .bind(&space)
     .bind(&status)
     .bind(&due)
     .bind(&now)
@@ -207,19 +192,11 @@ pub async fn delete_note(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// GET /categories?space= — all categories with note counts.
+/// GET /categories — all categories with note counts.
 pub async fn list_categories(
     State(state): State<AppState>,
-    Query(q): Query<CategoriesQuery>,
 ) -> Result<Json<Vec<CategoryCount>>, ApiError> {
-    if let Some(s) = &q.space {
-        if !validate_space(s) {
-            return Err(bad_request("space must be 'personal' or 'work'"));
-        }
-    }
-    let rows = db::list_categories(&state.pool, q.space.as_deref())
-        .await
-        .map_err(internal)?;
+    let rows = db::list_categories(&state.pool).await.map_err(internal)?;
     Ok(Json(
         rows.into_iter()
             .map(|(name, count)| CategoryCount { name, count })

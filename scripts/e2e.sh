@@ -18,16 +18,13 @@ code=$(curl -s -o /dev/null -w "%{http_code}" -X POST "$BASE_URL/notes" \
 
 echo "== capture a note =="
 resp=$(curl -sf -X POST "$BASE_URL/notes" -H "$AUTH" -H "$JSON" \
-  -d '{"content":"e2e note","source":"e2e","space":"personal","categories":["e2e"]}')
+  -d '{"content":"e2e note","source":"e2e","categories":["e2e"]}')
 id=$(echo "$resp" | grep -o '"id":"[^"]*"' | head -1 | cut -d'"' -f4)
 [ -n "$id" ] || { echo "FAIL: no id in response: $resp"; exit 1; }
 echo "created note $id"
 
 echo "== list contains the note =="
 curl -sf "$BASE_URL/notes" -H "$AUTH" | grep -q "$id" || { echo "FAIL: note missing in list"; exit 1; }
-
-echo "== space filter =="
-curl -sf "$BASE_URL/notes?space=work" -H "$AUTH" | grep -q "$id" && { echo "FAIL: note leaked into work space"; exit 1; } || true
 
 echo "== edit the note =="
 curl -sf -X PATCH "$BASE_URL/notes/$id" -H "$AUTH" -H "$JSON" \

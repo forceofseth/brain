@@ -6,7 +6,6 @@ pub struct Note {
     pub id: String,
     pub content: String,
     pub source: String,
-    pub space: String,
     pub status: String,
     #[sqlx(rename = "note_type")]
     #[serde(rename = "type")]
@@ -34,9 +33,6 @@ pub struct CategoryCount {
 fn default_source() -> String {
     "web".to_string()
 }
-fn default_space() -> String {
-    "personal".to_string()
-}
 fn default_type() -> String {
     "note".to_string()
 }
@@ -47,8 +43,6 @@ pub struct CreateNote {
     pub content: String,
     #[serde(default = "default_source")]
     pub source: String,
-    #[serde(default = "default_space")]
-    pub space: String,
     #[serde(default = "default_type", rename = "type")]
     pub note_type: String,
     pub due: Option<String>,
@@ -61,7 +55,6 @@ pub struct CreateNote {
 #[derive(Debug, Deserialize)]
 pub struct UpdateNote {
     pub content: Option<String>,
-    pub space: Option<String>,
     pub status: Option<String>,
     pub due: Option<String>,
     pub categories: Option<Vec<String>>,
@@ -71,17 +64,6 @@ pub struct UpdateNote {
 #[derive(Debug, Deserialize, Default)]
 pub struct ListQuery {
     pub status: Option<String>,
-    pub space: Option<String>,
-}
-
-/// GET /categories query filter.
-#[derive(Debug, Deserialize, Default)]
-pub struct CategoriesQuery {
-    pub space: Option<String>,
-}
-
-pub fn validate_space(s: &str) -> bool {
-    matches!(s, "personal" | "work")
 }
 
 pub fn validate_status(s: &str) -> bool {
