@@ -282,11 +282,11 @@ h1.screen-title {
   color: rgba(255, 255, 255, 0.7);
 }
 
-/* ---------- Card grid (Overview, 3 columns like the wireframes) ---------- */
+/* ---------- Card grid (Overview: fixed 2 per row, no horizontal overflow) ---------- */
 
 .card-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
 
@@ -300,6 +300,7 @@ h1.screen-title {
   flex-direction: column;
   gap: 6px;
   min-height: 172px;
+  min-width: 0; /* grid items may shrink below content size — no overflow */
   position: relative;
 }
 
@@ -318,6 +319,12 @@ h1.screen-title {
   font-size: 16px;
   line-height: 1.25;
   letter-spacing: -0.2px;
+  overflow-wrap: anywhere; /* long words break instead of pushing out */
+  /* ellipsis when the title doesn't fit: max 2 lines, then "…" */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .note-card.done .card-title {
@@ -334,11 +341,13 @@ h1.screen-title {
   -webkit-box-orient: vertical;
   overflow: hidden;
   flex: 1;
+  overflow-wrap: anywhere;
 }
 
 .note-card .card-chips {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
   margin-top: auto;
   padding-top: 6px;
@@ -352,6 +361,9 @@ h1.screen-title {
   background: var(--chip-light-bg);
   color: var(--text);
   white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .note-card .card-more {
