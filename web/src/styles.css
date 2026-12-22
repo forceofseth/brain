@@ -503,6 +503,7 @@ h1.screen-title {
   letter-spacing: -0.5px;
   line-height: 1.2;
   margin-bottom: 6px;
+  overflow-wrap: anywhere; /* long words break — no horizontal overflow */
 }
 
 .detail-subtitle {
@@ -515,6 +516,7 @@ h1.screen-title {
   font-size: 19px;
   line-height: 1.5;
   white-space: pre-wrap;
+  overflow-wrap: anywhere; /* long words break — no horizontal overflow */
   flex: 1;
 }
 
@@ -533,6 +535,7 @@ h1.screen-title {
   font-weight: 700;
   letter-spacing: -0.5px;
   margin-bottom: 6px;
+  overflow-wrap: anywhere;
 }
 
 .detail-content-input {
@@ -540,6 +543,7 @@ h1.screen-title {
   line-height: 1.5;
   flex: 1;
   min-height: 200px;
+  overflow-wrap: anywhere;
 }
 
 .detail-footer {

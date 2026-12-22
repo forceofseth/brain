@@ -224,11 +224,6 @@ export default function NoteDetail() {
                   {n().status === 'done' ? 'Mark as not done' : 'Mark as done'}
                 </button>
               </Show>
-              <Show when={n().status === 'overview' && n().type !== 'reminder'}>
-                <button class="btn-secondary" onClick={startEdit}>
-                  Edit
-                </button>
-              </Show>
             </div>
           </>
         )}
