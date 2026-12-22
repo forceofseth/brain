@@ -93,7 +93,7 @@ Tables (sketch):
 2. **Mac — Handy** (already in daily use, **no new tool needed**): hold the Handy hotkey, speak, release → transcribed text pastes into the active field. Capture flows: (a) dictate directly into the web UI capture form in the browser → click save; (b) Handy copies to clipboard → optional tiny CLI `brain capture --clipboard` posts it. No STT integration work required.
 3. **CLI** on any computer: `brain capture "text"` → `POST /notes`.
 4. **Web form** in the VPS web UI — fallback for any browser (also the Mac voice target, see above).
-5. **Space selection** (v0.3.9): every capture sets `space` — Shortcut with a choice step or two icons (Personal / Work), CLI `--space work`, web UI toggle; default `personal`.
+5. **Space selection** — REMOVED (v0.6.0); captures no longer set a space.
 
 ### 4.4 AI on the VPS
 
