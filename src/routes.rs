@@ -94,7 +94,12 @@ pub async fn list_notes(
     let category_names: Vec<&str> = q
         .categories
         .as_deref()
-        .map(|c| c.split(',').map(str::trim).filter(|s| !s.is_empty()).collect())
+        .map(|c| {
+            c.split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .collect()
+        })
         .unwrap_or_default();
     if !category_names.is_empty() {
         let placeholders = vec!["?"; category_names.len()].join(", ");
