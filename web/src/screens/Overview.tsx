@@ -238,13 +238,13 @@ export default function Overview() {
           <For each={filterCats()}>
             {(c) => (
               <button class="chip dark" onClick={() => removeFilter('cat', c)}>
-                {c} <span class="chip-x">✕</span>
+                <span class="chip-label">{c}</span> <span class="chip-x">✕</span>
               </button>
             )}
           </For>
           <Show when={datePreset() !== 'any'}>
             <button class="chip dark" onClick={() => removeFilter('date')}>
-              {DATE_PRESET_LABELS[datePreset()]} <span class="chip-x">✕</span>
+              <span class="chip-label">{DATE_PRESET_LABELS[datePreset()]}</span> <span class="chip-x">✕</span>
             </button>
           </Show>
         </div>
@@ -329,7 +329,7 @@ export default function Overview() {
                 class={`chip${draftCats().includes(c.name) ? ' dark' : ' outline'}`}
                 onClick={() => toggleDraftCat(c.name)}
               >
-                {c.name}
+                <span class="chip-label">{c.name}</span>
               </button>
             )}
           </For>

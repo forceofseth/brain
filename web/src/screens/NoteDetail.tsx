@@ -295,7 +295,11 @@ export default function NoteDetail() {
                   <Show when={n().categories.length > 0}>
                     <div class="chips" style={{ 'margin-bottom': '14px' }}>
                       <For each={n().categories}>
-                        {(c) => <span class="chip">{c}</span>}
+                        {(c) => (
+                          <span class="chip">
+                            <span class="chip-label">{c}</span>
+                          </span>
+                        )}
                       </For>
                     </div>
                   </Show>
@@ -328,7 +332,11 @@ export default function NoteDetail() {
               <Show when={n().categories.length > 0}>
                 <div class="chips" style={{ 'margin-bottom': '14px' }}>
                   <For each={n().categories}>
-                    {(c) => <span class="chip">{c}</span>}
+                    {(c) => (
+                      <span class="chip">
+                        <span class="chip-label">{c}</span>
+                      </span>
+                    )}
                   </For>
                 </div>
               </Show>
@@ -375,7 +383,7 @@ export default function NoteDetail() {
             <For each={selected()}>
               {(c) => (
                 <button class="chip dark" onClick={() => toggleCategory(c)}>
-                  {c}
+                  <span class="chip-label">{c}</span>
                 </button>
               )}
             </For>
@@ -397,7 +405,7 @@ export default function NoteDetail() {
                   class="chip outline"
                   onClick={() => toggleCategory(c.name)}
                 >
-                  + {c.name}
+                  + <span class="chip-label">{c.name}</span>
                 </button>
               )}
             </For>

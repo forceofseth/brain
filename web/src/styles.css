@@ -251,6 +251,17 @@ h1.screen-title {
   border-radius: 999px;
   font-size: 14px;
   font-weight: 500;
+  max-width: 100%; /* a single long name must never stretch the page */
+}
+
+/* Chip label: truncates with ellipsis so the chip (and any ✕ action)
+   stays inside the screen even for very long category names. */
+.chip-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
   line-height: 1.2;
   background: var(--chip-light-bg);
   color: var(--text);
@@ -276,6 +287,7 @@ h1.screen-title {
 .chip .chip-x {
   font-size: 12px;
   margin-left: 2px;
+  flex-shrink: 0; /* the remove-action stays visible when the label truncates */
 }
 
 .chip.dark .chip-x {
@@ -416,6 +428,7 @@ h1.screen-title {
 
 .search-input {
   flex: 1;
+  min-width: 0; /* allow shrinking — otherwise the input's intrinsic width pushes the filter button off-screen on narrow phones */
   display: flex;
   align-items: center;
   gap: 10px;
@@ -998,6 +1011,7 @@ h1.screen-title {
   font-size: 18px;
   max-width: 320px;
   line-height: 1.45;
+  overflow-wrap: anywhere; /* long unbroken titles must not stretch the page */
 }
 
 .confirm-actions {
@@ -1053,6 +1067,7 @@ h1.screen-title {
   color: var(--secondary);
   font-size: 15px;
   line-height: 1.45;
+  overflow-wrap: anywhere; /* long note titles in the message must wrap */
 }
 
 .dialog-actions {
