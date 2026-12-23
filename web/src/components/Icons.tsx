@@ -137,6 +137,16 @@ export const IconUnarchive = (p: IconProps) => (
   </svg>
 );
 
+/** Checklist glyph (Google Keep / Apple Notes style): checked box + list lines. */
+export const IconChecklist = (p: IconProps) => (
+  <svg {...base(p.size ?? 20)}>
+    <rect x="3" y="4" width="9" height="9" rx="2.5" />
+    <path d="M5.6 8.6l2 2 3.2-4" />
+    <path d="M15.5 7h5.5M15.5 11h5.5" />
+    <path d="M3 17.5h18M3 21h12" />
+  </svg>
+);
+
 export const IconCircle = (p: IconProps) => (
   <svg {...base(p.size ?? 24)}>
     <circle cx="12" cy="12" r="8.5" />

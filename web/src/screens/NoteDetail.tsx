@@ -17,6 +17,7 @@ import {
   IconArchive,
   IconCalendar,
   IconCheck,
+  IconChecklist,
   IconChevronDown,
   IconChevronLeft,
   IconTag,
@@ -277,6 +278,13 @@ export default function NoteDetail() {
                 </Show>
                 <Show when={editing()}>
                   <button
+                    class="icon-btn"
+                    onClick={addCheckboxLine}
+                    aria-label="Add checkbox item"
+                  >
+                    <IconChecklist size={20} />
+                  </button>
+                  <button
                     class="icon-btn dark"
                     onClick={saveEdit}
                     aria-label="Save"
@@ -310,9 +318,6 @@ export default function NoteDetail() {
                     value={editContent()}
                     onInput={(e) => setEditContent(e.currentTarget.value)}
                   />
-                  <button class="btn-secondary add-checkbox-btn" onClick={addCheckboxLine}>
-                    ☐ Add checkbox
-                  </button>
                 </>
               }
             >

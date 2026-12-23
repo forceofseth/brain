@@ -7,6 +7,7 @@ import Calendar from '../components/Calendar';
 import {
   IconBell,
   IconCheck,
+  IconChecklist,
   IconChevronDown,
   IconChevronLeft,
   IconDoc,
@@ -73,13 +74,22 @@ export default function Create() {
       <Show when={step() === 'write'}>
         <div class="detail-header">
           <span />
-          <button
-            class="btn-text"
-            disabled={!canContinue()}
-            onClick={() => setStep('type')}
-          >
-            Save
-          </button>
+          <div style={{ display: 'flex', 'align-items': 'center', gap: '6px' }}>
+            <button
+              class="icon-btn"
+              onClick={addCheckboxLine}
+              aria-label="Add checkbox item"
+            >
+              <IconChecklist size={20} />
+            </button>
+            <button
+              class="btn-text"
+              disabled={!canContinue()}
+              onClick={() => setStep('type')}
+            >
+              Save
+            </button>
+          </div>
         </div>
         <div class="create-input-box">
           <input
@@ -95,13 +105,6 @@ export default function Create() {
             onInput={(e) => setContent(e.currentTarget.value)}
             autofocus
           />
-          <button
-            type="button"
-            class="btn-secondary add-checkbox-btn"
-            onClick={addCheckboxLine}
-          >
-            ☐ Add checkbox
-          </button>
         </div>
       </Show>
 

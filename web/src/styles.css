@@ -565,11 +565,6 @@ h1.screen-title {
   text-decoration: line-through;
 }
 
-.add-checkbox-btn {
-  margin-top: 12px;
-  align-self: flex-start;
-}
-
 .detail-content.editing,
 .detail-title-input,
 .detail-content-input {
