@@ -149,7 +149,7 @@ export default function NoteDetail() {
           },
         },
         {
-          label: 'Archive',
+          label: 'View archive',
           onClick: () => navigate('/archive'),
         },
       ],

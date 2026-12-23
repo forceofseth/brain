@@ -1019,19 +1019,20 @@ h1.screen-title {
   padding: 16px 18px;
   display: flex;
   align-items: center;
-  gap: 12px;
-  font-size: 17px;
+  gap: 10px;
+  font-size: 15px;
   font-weight: 500;
   z-index: 60;
   animation: fade-in 0.2s ease;
 }
 
 .toast-action {
-  font-size: 17px;
+  font-size: 15px;
   font-weight: 700;
   color: var(--text);
-  padding: 4px 8px;
+  padding: 4px 6px;
   flex-shrink: 0;
+  white-space: nowrap;
 }
 
 /* ---------- Login / Settings ---------- */
