@@ -137,11 +137,11 @@ export const IconUnarchive = (p: IconProps) => (
   </svg>
 );
 
-/** Add-checkbox glyph: empty rounded square + plus — literally what gets inserted. */
-export const IconCheckboxPlus = (p: IconProps) => (
+/** Checked rounded square (user-picked glyph for the add-checkbox affordance). */
+export const IconCheckbox = (p: IconProps) => (
   <svg {...base(p.size ?? 18)}>
-    <rect x="2.5" y="2.5" width="14" height="14" rx="4" />
-    <path d="M19.5 9.5v5M17 12h5" />
+    <rect x="3" y="3" width="18" height="18" rx="5.5" />
+    <path d="M7.8 12.4l2.9 2.9 5.5-6" />
   </svg>
 );
 
