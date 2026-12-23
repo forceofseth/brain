@@ -7,7 +7,7 @@ import Calendar from '../components/Calendar';
 import {
   IconBell,
   IconCheck,
-  IconChecklist,
+  IconCheckboxPlus,
   IconChevronDown,
   IconChevronLeft,
   IconDoc,
@@ -102,7 +102,8 @@ export default function Create() {
             onClick={addCheckboxLine}
             aria-label="Add checkbox item"
           >
-            <IconChecklist size={18} />
+            <IconCheckboxPlus size={16} />
+            <span>Add checkbox</span>
           </button>
         </div>
       </Show>

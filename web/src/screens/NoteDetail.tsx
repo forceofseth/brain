@@ -17,7 +17,7 @@ import {
   IconArchive,
   IconCalendar,
   IconCheck,
-  IconChecklist,
+  IconCheckboxPlus,
   IconChevronDown,
   IconChevronLeft,
   IconTag,
@@ -318,7 +318,8 @@ export default function NoteDetail() {
                       onClick={addCheckboxLine}
                       aria-label="Add checkbox item"
                     >
-                      <IconChecklist size={18} />
+                      <IconCheckboxPlus size={16} />
+                      <span>Add checkbox</span>
                     </button>
                   </div>
                 </>

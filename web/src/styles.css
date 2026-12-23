@@ -608,15 +608,16 @@ h1.screen-title {
   position: absolute;
   right: 10px;
   bottom: 10px;
-  width: 34px;
-  height: 34px;
   display: flex;
   align-items: center;
-  justify-content: center;
+  gap: 6px;
+  padding: 7px 12px;
   border: none;
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--chip-light-bg);
   color: var(--secondary);
+  font-size: 13px;
+  font-weight: 600;
   cursor: pointer;
 }
 
