@@ -2,7 +2,7 @@ import { createResource, For, onCleanup, onMount, Show } from 'solid-js';
 import { A } from '@solidjs/router';
 import { api } from '../api';
 import { displayTitle, subtitle } from '../format';
-import { IconBell, IconChevronRight, IconDoc } from '../components/Icons';
+import { IconBell, IconChevronRight, IconDoc, IconSparkles } from '../components/Icons';
 import type { Note } from '../types';
 
 function Row(props: { note: Note; href: string }) {
@@ -15,7 +15,16 @@ function Row(props: { note: Note; href: string }) {
         <div class="row-title">{displayTitle(props.note)}</div>
         <div class="row-subtitle">{subtitle(props.note)}</div>
       </span>
-      <span class="row-chevron">
+      <span class="row-chevron" style={{ display: 'flex', 'align-items': 'center', gap: '10px' }}>
+        {/* AI state: sparkles = suggestions waiting, spinner = AI thinking */}
+        <Show when={props.note.has_pending_proposals}>
+          <span style={{ display: 'flex', color: 'var(--text)' }} title="AI suggestions waiting">
+            <IconSparkles size={16} />
+          </span>
+        </Show>
+        <Show when={props.note.ai_job_pending && !props.note.has_pending_proposals}>
+          <span class="spinner small" title="AI is categorizing…" />
+        </Show>
         <IconChevronRight size={20} />
       </span>
     </A>
@@ -27,11 +36,16 @@ export default function Inbox() {
     api.listNotes({ status: 'inbox' }),
   );
 
-  // Refresh when the app regains focus (e.g. returning from a capture).
+  // Refresh when the app regains focus (e.g. returning from a capture),
+  // and poll lightly so AI badges appear while the worker processes jobs.
   onMount(() => {
     const onFocus = () => refetch();
     window.addEventListener('focus', onFocus);
-    onCleanup(() => window.removeEventListener('focus', onFocus));
+    const timer = setInterval(() => refetch(), 5000);
+    onCleanup(() => {
+      window.removeEventListener('focus', onFocus);
+      clearInterval(timer);
+    });
   });
 
   return (
