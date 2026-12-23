@@ -1128,6 +1128,17 @@ h1.screen-title {
   white-space: nowrap;
 }
 
+/* Search result summary: one line, ellipsis — a long unbroken query must
+   never stretch the page horizontally (full term stays in the search field). */
+.search-summary {
+  color: var(--secondary);
+  font-size: 15px;
+  margin-bottom: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* ---------- Login / Settings ---------- */
 
 .center-screen {

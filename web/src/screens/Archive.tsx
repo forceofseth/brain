@@ -64,13 +64,7 @@ export default function Archive() {
       </div>
 
       <Show when={searchResults()}>
-        <p
-          style={{
-            color: 'var(--secondary)',
-            'font-size': '15px',
-            'margin-bottom': '14px',
-          }}
-        >
+        <p class="search-summary">
           {shown().length} results for “{query()}”
         </p>
       </Show>

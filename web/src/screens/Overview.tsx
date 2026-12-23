@@ -251,13 +251,7 @@ export default function Overview() {
       </Show>
 
       <Show when={searchResults()}>
-        <p
-          style={{
-            color: 'var(--secondary)',
-            'font-size': '15px',
-            'margin-bottom': '14px',
-          }}
-        >
+        <p class="search-summary">
           {shownNotes().length} results for “{query()}”
         </p>
       </Show>
