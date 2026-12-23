@@ -55,6 +55,8 @@ export interface ListOptions {
   since?: string;
   /** RFC3339 UTC upper bound on created_at (inclusive). */
   until?: string;
+  /** true → archive only; absent/false → active notes only. */
+  archived?: boolean;
 }
 
 export const api = {
@@ -66,10 +68,12 @@ export const api = {
     }
     if (opts.since) params.set('since', opts.since);
     if (opts.until) params.set('until', opts.until);
+    if (opts.archived) params.set('archived', 'true');
     const qs = params.toString();
     return request<Note[]>(`/notes${qs ? `?${qs}` : ''}`);
   },
-  getNote: (id: string): Promise<Note> => request<Note>(`/notes/${id}`),
+  getNote: (id: string, archived = false): Promise<Note> =>
+    request<Note>(`/notes/${id}${archived ? '?archived=true' : ''}`),
   createNote: (payload: CreateNotePayload): Promise<Note> =>
     request<Note>('/notes', { method: 'POST', body: JSON.stringify(payload) }),
   updateNote: (id: string, payload: UpdateNotePayload): Promise<Note> =>
@@ -77,10 +81,17 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify(payload),
     }),
+  /** Permanent delete — API only allows this for archived notes. */
   deleteNote: (id: string): Promise<void> =>
     request<void>(`/notes/${id}`, { method: 'DELETE' }),
+  archiveNote: (id: string): Promise<Note> =>
+    request<Note>(`/notes/${id}/archive`, { method: 'POST' }),
+  unarchiveNote: (id: string): Promise<Note> =>
+    request<Note>(`/notes/${id}/unarchive`, { method: 'POST' }),
   listCategories: (): Promise<CategoryCount[]> =>
     request<CategoryCount[]>('/categories'),
-  search: (q: string): Promise<Note[]> =>
-    request<Note[]>(`/search?q=${encodeURIComponent(q)}`),
+  search: (q: string, archived = false): Promise<Note[]> =>
+    request<Note[]>(
+      `/search?q=${encodeURIComponent(q)}${archived ? '&archived=true' : ''}`,
+    ),
 };

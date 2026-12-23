@@ -2,7 +2,7 @@ import { JSX, Show } from 'solid-js';
 import { Navigate, useLocation } from '@solidjs/router';
 import { getToken } from './api';
 import { navHidden } from './navstore';
-import { toastMessage } from './toaststore';
+import { hideToast, toastAction, toastMessage } from './toaststore';
 import BottomNav from './components/BottomNav';
 import { IconCheckCircle } from './components/Icons';
 
@@ -28,7 +28,21 @@ export default function App(props: { children?: JSX.Element }) {
       </Show>
       <Show when={toastMessage()}>
         <div class="toast">
-          <IconCheckCircle size={24} /> {toastMessage()}
+          <IconCheckCircle size={24} />
+          <span style={{ flex: 1 }}>{toastMessage()}</span>
+          <Show when={toastAction()}>
+            {(action) => (
+              <button
+                class="toast-action"
+                onClick={() => {
+                  action().onClick();
+                  hideToast();
+                }}
+              >
+                {action().label}
+              </button>
+            )}
+          </Show>
         </div>
       </Show>
     </div>

@@ -123,6 +123,20 @@ export const IconTrash = (p: IconProps) => (
   </svg>
 );
 
+export const IconArchive = (p: IconProps) => (
+  <svg {...base(p.size ?? 20)}>
+    <rect x="3.5" y="4.5" width="17" height="4" rx="1" />
+    <path d="M5 8.5V19a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8.5M10 12.5h4" />
+  </svg>
+);
+
+export const IconUnarchive = (p: IconProps) => (
+  <svg {...base(p.size ?? 20)}>
+    <rect x="3.5" y="4.5" width="17" height="4" rx="1" />
+    <path d="M5 8.5V19a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8.5M12 17v-6M9.5 13.5 12 11l2.5 2.5" />
+  </svg>
+);
+
 export const IconCircle = (p: IconProps) => (
   <svg {...base(p.size ?? 24)}>
     <circle cx="12" cy="12" r="8.5" />

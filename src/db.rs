@@ -31,6 +31,7 @@ pub async fn init(pool: &SqlitePool) -> Result<(), sqlx::Error> {
             status TEXT NOT NULL DEFAULT 'inbox',
             note_type TEXT NOT NULL DEFAULT 'note',
             due TEXT,
+            archived_at TEXT,
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL
         )"#,
@@ -129,11 +130,12 @@ pub async fn categories_for(pool: &SqlitePool, note_id: &str) -> Result<Vec<Stri
     Ok(rows.into_iter().map(|r| r.0).collect())
 }
 
-/// All categories with note counts.
+/// All categories with note counts (active notes only — archived excluded).
 pub async fn list_categories(pool: &SqlitePool) -> Result<Vec<(String, i64)>, sqlx::Error> {
     let rows = sqlx::query_as::<_, (String, i64)>(
-        "SELECT c.name, COUNT(nc.note_id) FROM categories c
+        "SELECT c.name, COUNT(n.id) FROM categories c
          LEFT JOIN note_categories nc ON nc.category_id = c.id
+         LEFT JOIN notes n ON n.id = nc.note_id AND n.archived_at IS NULL
          GROUP BY c.id
          ORDER BY c.name",
     )
@@ -152,7 +154,12 @@ pub async fn find_note(pool: &SqlitePool, id: &str) -> Result<Option<Note>, sqlx
 
 /// Full-text search over title + content (FTS5, prefix matching, any term).
 /// Returns notes ordered by relevance (bm25), best first.
-pub async fn search_notes(pool: &SqlitePool, q: &str) -> Result<Vec<Note>, sqlx::Error> {
+/// `archived` selects the archive (true) or active notes (false/default).
+pub async fn search_notes(
+    pool: &SqlitePool,
+    q: &str,
+    archived: bool,
+) -> Result<Vec<Note>, sqlx::Error> {
     // Build a safe FTS5 query: each whitespace-separated term becomes a
     // quoted prefix term ("term"*), combined with OR. Quotes are escaped.
     let terms: Vec<String> = q
@@ -163,12 +170,19 @@ pub async fn search_notes(pool: &SqlitePool, q: &str) -> Result<Vec<Note>, sqlx:
         return Ok(Vec::new());
     }
     let match_query = terms.join(" OR ");
+    let archive_filter = if archived {
+        "n.archived_at IS NOT NULL"
+    } else {
+        "n.archived_at IS NULL"
+    };
     sqlx::query_as::<_, Note>(
-        "SELECT n.* FROM notes n
-         JOIN notes_fts ON notes_fts.rowid = n.rowid
-         WHERE notes_fts MATCH ?
-         ORDER BY bm25(notes_fts)
-         LIMIT 50",
+        &format!(
+            "SELECT n.* FROM notes n
+             JOIN notes_fts ON notes_fts.rowid = n.rowid
+             WHERE notes_fts MATCH ? AND {archive_filter}
+             ORDER BY bm25(notes_fts)
+             LIMIT 50"
+        ),
     )
     .bind(match_query)
     .fetch_all(pool)

@@ -36,6 +36,8 @@ pub fn build_app(state: AppState) -> Router {
         )
         .route("/categories", get(routes::list_categories))
         .route("/search", get(routes::search))
+        .route("/notes/{id}/archive", post(routes::archive_note))
+        .route("/notes/{id}/unarchive", post(routes::unarchive_note))
         .layer(middleware::from_fn_with_state(
             state.clone(),
             auth::require_token,

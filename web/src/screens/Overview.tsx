@@ -1,69 +1,14 @@
 import { createEffect, createResource, createSignal, For, Show } from 'solid-js';
-import { A } from '@solidjs/router';
 import { api } from '../api';
 import {
   DATE_PRESET_LABELS,
   datePresetRange,
-  displayTitle,
   type DatePreset,
 } from '../format';
 import Sheet from '../components/Sheet';
-import {
-  IconCheckCircle,
-  IconCircle,
-  IconFilter,
-  IconSearch,
-} from '../components/Icons';
+import NoteCard from '../components/NoteCard';
+import { IconFilter, IconSearch } from '../components/Icons';
 import type { CategoryCount, Note } from '../types';
-
-/** Card used in the 3-column grid (notes and reminders alike). */
-function NoteCard(props: {
-  note: Note;
-  href: string;
-  checkable?: boolean;
-  onToggleDone?: () => void;
-}) {
-  return (
-    <div class={`note-card${props.note.status === 'done' ? ' done' : ''}`}>
-      <Show when={props.checkable}>
-        <button
-          class="card-check"
-          onClick={props.onToggleDone}
-          aria-label="Toggle done"
-        >
-          {props.note.status === 'done' ? (
-            <IconCheckCircle size={24} />
-          ) : (
-            <IconCircle size={24} />
-          )}
-        </button>
-      </Show>
-      <A
-        href={props.href}
-        style={{
-          display: 'flex',
-          'flex-direction': 'column',
-          flex: 1,
-          gap: '6px',
-          'min-width': 0,
-        }}
-      >
-        <div class="card-title">{displayTitle(props.note)}</div>
-        <div class="card-body">{props.note.content}</div>
-        <div class="card-chips">
-          <Show when={props.note.categories.length > 0}>
-            <span class="card-chip">{props.note.categories[0]}</span>
-            <Show when={props.note.categories.length > 1}>
-              <span class="card-more">
-                +{props.note.categories.length - 1}
-              </span>
-            </Show>
-          </Show>
-        </div>
-      </A>
-    </div>
-  );
-}
 
 export default function Overview() {
   const [tab, setTab] = createSignal<'notes' | 'reminders'>('notes');

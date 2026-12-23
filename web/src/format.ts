@@ -42,9 +42,13 @@ export function formatDue(iso: string): string {
   return `${d.getDate()} ${MONTHS[d.getMonth()]}, ${time}`;
 }
 
-/** Subtitle under a title: "Note · Today" / "Reminder · 14 Jan, 09:00". */
+/** Subtitle under a title: "Note · Today" / "Reminder · 14 Jan, 09:00".
+ *  Archived notes show "Note · Archived 12 Dec". */
 export function subtitle(note: Note): string {
   const kind = note.type === 'reminder' ? 'Reminder' : 'Note';
+  if (note.archived_at) {
+    return `${kind} · Archived ${relativeDay(note.archived_at)}`;
+  }
   if (note.type === 'reminder' && note.due) {
     return `${kind} · ${formatDue(note.due)}`;
   }

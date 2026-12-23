@@ -13,6 +13,7 @@ import Sheet from '../components/Sheet';
 import ConfirmDialog from '../components/ConfirmDialog';
 import Calendar from '../components/Calendar';
 import {
+  IconArchive,
   IconCalendar,
   IconCheck,
   IconChevronDown,
@@ -20,19 +21,25 @@ import {
   IconTag,
   IconTrash,
 } from '../components/Icons';
-import type { CategoryCount } from '../types';
+import type { CategoryCount, Note } from '../types';
 
 export default function NoteDetail() {
   const params = useParams();
   const location = useLocation();
   const navigate = useNavigate();
-  const basePath = location.pathname.startsWith('/overview')
-    ? '/overview'
-    : '/inbox';
+
+  // Archive context: /archive/:id — everything else is an active note.
+  const isArchive = () => location.pathname.startsWith('/archive');
+  const basePath = () =>
+    isArchive()
+      ? '/archive'
+      : location.pathname.startsWith('/overview')
+        ? '/overview'
+        : '/inbox';
 
   const [note, { refetch }] = createResource(
-    () => params.id,
-    (id) => api.getNote(id),
+    () => ({ id: params.id ?? '', archived: isArchive() }),
+    ({ id, archived }) => api.getNote(id, archived),
   );
 
   const [editing, setEditing] = createSignal(false);
@@ -119,13 +126,43 @@ export default function NoteDetail() {
     refetch();
   };
 
-  const remove = async () => {
+  // --- archive / unarchive / permanent delete ---
+
+  /** Path of a note's active detail page, by its status. */
+  const activePath = (n: Note) =>
+    n.status === 'inbox' ? `/inbox/${n.id}` : `/overview/${n.id}`;
+
+  const doArchive = async () => {
+    const n = note();
+    if (!n) return;
+    const archived = await api.archiveNote(n.id);
+    navigate(basePath(), { replace: true });
+    showToast('Note archived', {
+      actionLabel: 'Undo',
+      onAction: async () => {
+        const restored = await api.unarchiveNote(archived.id);
+        navigate(activePath(restored), { replace: true });
+        showToast('Archive undone');
+      },
+    });
+  };
+
+  const doUnarchive = async () => {
+    const n = note();
+    if (!n) return;
+    const restored = await api.unarchiveNote(n.id);
+    navigate(activePath(restored), { replace: true });
+    showToast('Note unarchived');
+  };
+
+  /** Permanent delete — only reachable from the archive (API enforces it). */
+  const permanentDelete = async () => {
     const n = note();
     if (!n) return;
     setConfirmDelete(false);
     await api.deleteNote(n.id);
-    showToast('Note deleted');
-    navigate(basePath, { replace: true });
+    navigate('/archive', { replace: true });
+    showToast('Note permanently deleted');
   };
 
   const deleteMessage = () => {
@@ -140,7 +177,7 @@ export default function NoteDetail() {
     if (!n) return;
     await api.updateNote(n.id, { status: 'overview' });
     showToast('Moved to overview');
-    navigate(basePath, { replace: true });
+    navigate(basePath(), { replace: true });
   };
 
   const toggleDone = async () => {
@@ -158,21 +195,34 @@ export default function NoteDetail() {
           <>
             <div class="detail-header">
               <button
-                onClick={() => navigate(basePath)}
+                onClick={() => navigate(basePath())}
                 aria-label="Back"
                 style={{ display: 'flex', padding: '4px' }}
               >
                 <IconChevronLeft size={26} />
               </button>
               <div class="header-actions">
-                <Show when={n().type === 'reminder'}>
+                <Show when={n().type === 'reminder' && !n().archived_at}>
                   <button class="icon-btn" onClick={openDate} aria-label="Date and time">
                     <IconCalendar size={20} />
                   </button>
                 </Show>
-                <button class="icon-btn" onClick={() => setConfirmDelete(true)} aria-label="Delete">
-                  <IconTrash size={20} />
-                </button>
+                <Show
+                  when={!n().archived_at}
+                  fallback={
+                    <button
+                      class="icon-btn"
+                      onClick={() => setConfirmDelete(true)}
+                      aria-label="Delete permanently"
+                    >
+                      <IconTrash size={20} />
+                    </button>
+                  }
+                >
+                  <button class="icon-btn" onClick={doArchive} aria-label="Archive">
+                    <IconArchive size={20} />
+                  </button>
+                </Show>
                 <button class="icon-btn" onClick={openCategories} aria-label="Categories">
                   <IconTag size={20} />
                 </button>
@@ -231,12 +281,19 @@ export default function NoteDetail() {
             </Show>
 
             <div class="detail-footer">
-              <Show when={n().status === 'inbox'}>
+              <Show when={n().archived_at}>
+                <button class="btn-primary" onClick={doUnarchive}>
+                  Unarchive
+                </button>
+              </Show>
+              <Show when={!n().archived_at && n().status === 'inbox'}>
                 <button class="btn-primary" onClick={moveToOverview}>
                   Move to overview
                 </button>
               </Show>
-              <Show when={n().status !== 'inbox' && n().type === 'reminder'}>
+              <Show
+                when={!n().archived_at && n().status !== 'inbox' && n().type === 'reminder'}
+              >
                 <button class="btn-primary" onClick={toggleDone}>
                   {n().status === 'done' ? 'Mark as not done' : 'Mark as done'}
                 </button>
@@ -352,12 +409,13 @@ export default function NoteDetail() {
         </div>
       </Sheet>
 
+      {/* Permanent delete confirmation — archive context only */}
       <ConfirmDialog
         open={confirmDelete()}
-        title="Delete note?"
+        title="Delete permanently?"
         message={deleteMessage()}
         confirmLabel="Delete"
-        onConfirm={remove}
+        onConfirm={permanentDelete}
         onCancel={() => setConfirmDelete(false)}
       />
     </div>

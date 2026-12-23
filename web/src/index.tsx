@@ -8,6 +8,7 @@ import NoteDetail from './screens/NoteDetail';
 import Overview from './screens/Overview';
 import Create from './screens/Create';
 import Settings from './screens/Settings';
+import Archive from './screens/Archive';
 import './styles.css';
 
 const root = document.getElementById('root');
@@ -28,6 +29,8 @@ render(
         <Route path="/overview/:id" component={NoteDetail} />
         <Route path="/create" component={Create} />
         <Route path="/settings" component={Settings} />
+        <Route path="/archive" component={Archive} />
+        <Route path="/archive/:id" component={NoteDetail} />
         <Route path="*" component={() => <Navigate href="/inbox" />} />
       </Route>
     </Router>

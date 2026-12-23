@@ -141,6 +141,17 @@ async fn capture_list_get_patch_delete_roundtrip() {
     assert_eq!(patched["content"], "hello brain v2");
     assert!(patched.get("category").is_none());
 
+    // archive, then permanent delete (hard delete requires archived state)
+    let (status, _) = call(
+        &app,
+        "POST",
+        &format!("/notes/{id}/archive"),
+        None,
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
     // delete
     let (status, _) = call(&app, "DELETE", &format!("/notes/{id}"), None, true).await;
     assert_eq!(status, StatusCode::NO_CONTENT);
@@ -150,6 +161,100 @@ async fn capture_list_get_patch_delete_roundtrip() {
     // orphaned categories are cleaned up with the note
     let (_, cats) = call(&app, "GET", "/categories", None, true).await;
     assert_eq!(cats.as_array().unwrap().len(), 0);
+}
+
+#[tokio::test]
+async fn archive_flow_hides_and_restores() {
+    let (app, _dir) = test_app().await;
+    let (_, created) = call(
+        &app,
+        "POST",
+        "/notes",
+        Some(json!({"title": "archivable", "content": "find me", "categories": ["Temp"]})),
+        true,
+    )
+    .await;
+    let id = created["id"].as_str().unwrap().to_string();
+
+    // permanent delete on an ACTIVE note is refused
+    let (status, _) = call(&app, "DELETE", &format!("/notes/{id}"), None, true).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    // archive
+    let (status, archived) = call(
+        &app,
+        "POST",
+        &format!("/notes/{id}/archive"),
+        None,
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(archived["archived_at"].is_string());
+
+    // hidden from default list, get, and search
+    let (_, list) = call(&app, "GET", "/notes", None, true).await;
+    assert_eq!(list.as_array().unwrap().len(), 0);
+    let (status, _) = call(&app, "GET", &format!("/notes/{id}"), None, true).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (_, results) = call(&app, "GET", "/search?q=find", None, true).await;
+    assert_eq!(results.as_array().unwrap().len(), 0);
+
+    // visible in archive mode
+    let (_, list) = call(&app, "GET", "/notes?archived=true", None, true).await;
+    assert_eq!(list.as_array().unwrap().len(), 1);
+    let (status, got) = call(
+        &app,
+        "GET",
+        &format!("/notes/{id}?archived=true"),
+        None,
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(got["title"], "archivable");
+    let (_, results) = call(&app, "GET", "/search?q=find&archived=true", None, true).await;
+    assert_eq!(results.as_array().unwrap().len(), 1);
+
+    // category counts exclude archived notes
+    let (_, cats) = call(&app, "GET", "/categories", None, true).await;
+    assert_eq!(cats[0]["count"], json!(0));
+
+    // unarchive restores everything
+    let (status, _) = call(
+        &app,
+        "POST",
+        &format!("/notes/{id}/unarchive"),
+        None,
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, list) = call(&app, "GET", "/notes", None, true).await;
+    assert_eq!(list.as_array().unwrap().len(), 1);
+    assert_eq!(list[0]["categories"], json!(["Temp"]));
+    let (_, cats) = call(&app, "GET", "/categories", None, true).await;
+    assert_eq!(cats[0]["count"], json!(1));
+
+    // archiving is idempotent
+    let (status, _) = call(
+        &app,
+        "POST",
+        &format!("/notes/{id}/archive"),
+        None,
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = call(
+        &app,
+        "POST",
+        &format!("/notes/{id}/archive"),
+        None,
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
 }
 
 #[tokio::test]

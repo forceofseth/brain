@@ -39,7 +39,24 @@ echo "== full-text search finds the note =="
 curl -sf "$BASE_URL/search?q=e2e" -H "$AUTH" | grep -q "$id" \
   || { echo "FAIL: note missing from search results"; exit 1; }
 
-echo "== delete the note =="
+echo "== archive the note (hidden from default list) =="
+curl -sf -X POST "$BASE_URL/notes/$id/archive" -H "$AUTH" -o /dev/null
+curl -sf "$BASE_URL/notes" -H "$AUTH" | grep -q "$id" \
+  && { echo "FAIL: archived note still in default list"; exit 1; }
+curl -sf "$BASE_URL/notes?archived=true" -H "$AUTH" | grep -q "$id" \
+  || { echo "FAIL: archived note missing from archive list"; exit 1; }
+
+echo "== unarchive restores it =="
+curl -sf -X POST "$BASE_URL/notes/$id/unarchive" -H "$AUTH" -o /dev/null
+curl -sf "$BASE_URL/notes" -H "$AUTH" | grep -q "$id" \
+  || { echo "FAIL: unarchived note missing from list"; exit 1; }
+
+echo "== permanent delete requires archived state =="
+code=$(curl -s -o /dev/null -w "%{http_code}" -X DELETE "$BASE_URL/notes/$id" -H "$AUTH")
+[ "$code" = "409" ] || { echo "FAIL: expected 409 deleting active note, got $code"; exit 1; }
+
+echo "== archive + permanent delete =="
+curl -sf -X POST "$BASE_URL/notes/$id/archive" -H "$AUTH" -o /dev/null
 curl -sf -X DELETE "$BASE_URL/notes/$id" -H "$AUTH" -o /dev/null
 
 code=$(curl -s -o /dev/null -w "%{http_code}" "$BASE_URL/notes/$id" -H "$AUTH")

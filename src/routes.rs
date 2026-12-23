@@ -10,7 +10,7 @@ use crate::{
     db,
     models::{
         validate_status, validate_type, CategoryCount, CreateNote, ListQuery, Note,
-        NoteWithCategories, SearchQuery, UpdateNote,
+        NoteQuery, NoteWithCategories, SearchQuery, UpdateNote,
     },
     AppState,
 };
@@ -88,6 +88,12 @@ pub async fn list_notes(
     Query(q): Query<ListQuery>,
 ) -> Result<Json<Vec<NoteWithCategories>>, ApiError> {
     let mut sql = String::from("SELECT * FROM notes WHERE 1=1");
+    // Archive filter: default = active only, archived=true = archive only.
+    if q.archived.unwrap_or(false) {
+        sql.push_str(" AND archived_at IS NOT NULL");
+    } else {
+        sql.push_str(" AND archived_at IS NULL");
+    }
     if q.status.is_some() {
         sql.push_str(" AND status = ?");
     }
@@ -144,14 +150,20 @@ pub async fn list_notes(
 }
 
 /// GET /notes/{id} — single note with categories.
+/// Archived notes return 404 unless ?archived=true.
 pub async fn get_note(
     State(state): State<AppState>,
     Path(id): Path<String>,
+    Query(q): Query<NoteQuery>,
 ) -> Result<Json<NoteWithCategories>, ApiError> {
     let note = db::find_note(&state.pool, &id)
         .await
         .map_err(internal)?
         .ok_or((StatusCode::NOT_FOUND, "note not found".to_string()))?;
+    let want_archived = q.archived.unwrap_or(false);
+    if note.archived_at.is_some() != want_archived {
+        return Err((StatusCode::NOT_FOUND, "note not found".to_string()));
+    }
     let categories = db::categories_for(&state.pool, &id)
         .await
         .map_err(internal)?;
@@ -208,25 +220,34 @@ pub async fn update_note(
     Ok(Json(NoteWithCategories { note, categories }))
 }
 
-/// DELETE /notes/{id} — remove a note, its category links, and any
-/// categories that no longer have notes (keeps the category list clean).
+/// DELETE /notes/{id} — PERMANENT delete. Only allowed for archived notes
+/// (409 otherwise): archiving is the reversible path, hard delete is the
+/// final step from the archive. Removes the note, its category links, and
+/// categories left without notes.
 pub async fn delete_note(
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<StatusCode, ApiError> {
+    let note = db::find_note(&state.pool, &id)
+        .await
+        .map_err(internal)?
+        .ok_or((StatusCode::NOT_FOUND, "note not found".to_string()))?;
+    if note.archived_at.is_none() {
+        return Err((
+            StatusCode::CONFLICT,
+            "note must be archived before permanent delete".to_string(),
+        ));
+    }
     sqlx::query("DELETE FROM note_categories WHERE note_id = ?")
         .bind(&id)
         .execute(&state.pool)
         .await
         .map_err(internal)?;
-    let result = sqlx::query("DELETE FROM notes WHERE id = ?")
+    sqlx::query("DELETE FROM notes WHERE id = ?")
         .bind(&id)
         .execute(&state.pool)
         .await
         .map_err(internal)?;
-    if result.rows_affected() == 0 {
-        return Err((StatusCode::NOT_FOUND, "note not found".to_string()));
-    }
     sqlx::query(
         "DELETE FROM categories WHERE id NOT IN
          (SELECT DISTINCT category_id FROM note_categories)",
@@ -235,6 +256,76 @@ pub async fn delete_note(
     .await
     .map_err(internal)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// POST /notes/{id}/archive — soft-archive a note (idempotent).
+/// Archived notes disappear from all default lists and search.
+pub async fn archive_note(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<NoteWithCategories>, ApiError> {
+    let existing = db::find_note(&state.pool, &id)
+        .await
+        .map_err(internal)?
+        .ok_or((StatusCode::NOT_FOUND, "note not found".to_string()))?;
+    if existing.archived_at.is_some() {
+        // already archived — return as-is (idempotent)
+        let categories = db::categories_for(&state.pool, &id)
+            .await
+            .map_err(internal)?;
+        return Ok(Json(NoteWithCategories {
+            note: existing,
+            categories,
+        }));
+    }
+    let now = Utc::now().to_rfc3339();
+    let note = sqlx::query_as::<_, Note>(
+        "UPDATE notes SET archived_at = ?, updated_at = ? WHERE id = ? RETURNING *",
+    )
+    .bind(&now)
+    .bind(&now)
+    .bind(&id)
+    .fetch_one(&state.pool)
+    .await
+    .map_err(internal)?;
+    let categories = db::categories_for(&state.pool, &id)
+        .await
+        .map_err(internal)?;
+    Ok(Json(NoteWithCategories { note, categories }))
+}
+
+/// POST /notes/{id}/unarchive — restore an archived note to active
+/// (its status/place is unchanged by archiving). Idempotent.
+pub async fn unarchive_note(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<NoteWithCategories>, ApiError> {
+    let existing = db::find_note(&state.pool, &id)
+        .await
+        .map_err(internal)?
+        .ok_or((StatusCode::NOT_FOUND, "note not found".to_string()))?;
+    if existing.archived_at.is_none() {
+        let categories = db::categories_for(&state.pool, &id)
+            .await
+            .map_err(internal)?;
+        return Ok(Json(NoteWithCategories {
+            note: existing,
+            categories,
+        }));
+    }
+    let now = Utc::now().to_rfc3339();
+    let note = sqlx::query_as::<_, Note>(
+        "UPDATE notes SET archived_at = NULL, updated_at = ? WHERE id = ? RETURNING *",
+    )
+    .bind(&now)
+    .bind(&id)
+    .fetch_one(&state.pool)
+    .await
+    .map_err(internal)?;
+    let categories = db::categories_for(&state.pool, &id)
+        .await
+        .map_err(internal)?;
+    Ok(Json(NoteWithCategories { note, categories }))
 }
 
 /// GET /categories — all categories with note counts.
@@ -250,11 +341,12 @@ pub async fn list_categories(
 }
 
 /// GET /search?q= — full-text search over title + content (FTS5).
+/// Default: active notes only. ?archived=true searches the archive only.
 pub async fn search(
     State(state): State<AppState>,
     Query(q): Query<SearchQuery>,
 ) -> Result<Json<Vec<NoteWithCategories>>, ApiError> {
-    let notes = db::search_notes(&state.pool, &q.q)
+    let notes = db::search_notes(&state.pool, &q.q, q.archived.unwrap_or(false))
         .await
         .map_err(internal)?;
     let mut out = Vec::with_capacity(notes.len());

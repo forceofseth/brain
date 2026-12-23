@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 /// A note as stored in SQLite. `note_type` maps to the JSON field `type`.
+/// `archived_at` is NULL for active notes; set when archived.
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
 pub struct Note {
     pub id: String,
@@ -12,6 +13,7 @@ pub struct Note {
     #[serde(rename = "type")]
     pub note_type: String,
     pub due: Option<String>,
+    pub archived_at: Option<String>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -74,12 +76,23 @@ pub struct ListQuery {
     pub since: Option<String>,
     /// RFC3339 UTC upper bound on created_at (inclusive).
     pub until: Option<String>,
+    /// true → only archived notes; absent/false → only active notes.
+    pub archived: Option<bool>,
 }
 
 /// GET /search query.
 #[derive(Debug, Deserialize)]
 pub struct SearchQuery {
     pub q: String,
+    /// true → search only archived notes; absent/false → only active.
+    pub archived: Option<bool>,
+}
+
+/// GET /notes/{id} query.
+#[derive(Debug, Deserialize, Default)]
+pub struct NoteQuery {
+    /// true → allow fetching an archived note; absent/false → 404 if archived.
+    pub archived: Option<bool>,
 }
 
 pub fn validate_status(s: &str) -> bool {

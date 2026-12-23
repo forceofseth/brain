@@ -1,5 +1,6 @@
-import { useNavigate } from '@solidjs/router';
+import { A, useNavigate } from '@solidjs/router';
 import { getToken, setToken } from '../api';
+import { IconChevronRight } from '../components/Icons';
 
 export default function Settings() {
   const navigate = useNavigate();
@@ -12,6 +13,12 @@ export default function Settings() {
   return (
     <div class="screen">
       <h1 class="screen-title">Settings</h1>
+      <A href="/archive" class="settings-row" style={{ cursor: 'pointer' }}>
+        <span>Archive</span>
+        <span style={{ display: 'flex', color: 'var(--tertiary)' }}>
+          <IconChevronRight size={20} />
+        </span>
+      </A>
       <div class="settings-row">
         <span class="label">App</span>
         <span>Brain</span>

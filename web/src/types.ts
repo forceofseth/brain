@@ -6,6 +6,7 @@ export interface Note {
   status: 'inbox' | 'overview' | 'done';
   type: 'note' | 'reminder' | 'todo';
   due: string | null;
+  archived_at: string | null;
   created_at: string;
   updated_at: string;
   categories: string[];

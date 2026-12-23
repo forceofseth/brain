@@ -1026,6 +1026,14 @@ h1.screen-title {
   animation: fade-in 0.2s ease;
 }
 
+.toast-action {
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--text);
+  padding: 4px 8px;
+  flex-shrink: 0;
+}
+
 /* ---------- Login / Settings ---------- */
 
 .center-screen {
