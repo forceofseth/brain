@@ -53,7 +53,9 @@ export default function Inbox() {
       <div class="header-row">
         <h1 class="screen-title">Inbox</h1>
         <Show when={notes.state === 'ready' && notes()!.length > 0}>
-          <span class="header-count">{notes()!.length} to sort</span>
+          <span class="header-count">
+            {notes()!.length} {notes()!.length === 1 ? 'note' : 'notes'}
+          </span>
         </Show>
       </div>
       <Show when={notes.error}>
