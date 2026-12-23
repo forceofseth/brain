@@ -12,6 +12,7 @@ import { showToast } from '../toaststore';
 import Sheet from '../components/Sheet';
 import ConfirmDialog from '../components/ConfirmDialog';
 import Calendar from '../components/Calendar';
+import NoteContent from '../components/NoteContent';
 import {
   IconArchive,
   IconCalendar,
@@ -38,7 +39,7 @@ export default function NoteDetail() {
         ? '/overview'
         : '/inbox';
 
-  const [note, { refetch }] = createResource(
+  const [note, { refetch, mutate }] = createResource(
     () => ({ id: params.id ?? '', archived: isArchive() }),
     ({ id, archived }) => api.getNote(id, archived),
   );
@@ -125,6 +126,34 @@ export default function NoteDetail() {
     });
     setEditing(false);
     refetch();
+  };
+
+  // --- checkbox items (a todo list is just a note with "- [ ]" lines) ---
+
+  /** Flip one checkbox line and PATCH the content; optimistic, reverts on error. */
+  const toggleCheckbox = async (lineIndex: number) => {
+    const n = note();
+    if (!n) return;
+    const lines = n.content.split('\n');
+    const m = lines[lineIndex]?.match(/^(\s*[-*]\s+\[)([ xX])(\]\s*.*)$/);
+    if (!m) return;
+    lines[lineIndex] = m[1] + (m[2].toLowerCase() === 'x' ? ' ' : 'x') + m[3];
+    const newContent = lines.join('\n');
+    mutate((prev) => (prev ? { ...prev, content: newContent } : prev));
+    try {
+      await api.updateNote(n.id, { content: newContent });
+    } catch {
+      showToast('Could not save — check your connection');
+      refetch();
+    }
+  };
+
+  /** Edit mode: append a new unchecked checkbox line to the content. */
+  const addCheckboxLine = () => {
+    setEditContent((prev) => {
+      const sep = prev === '' || prev.endsWith('\n') ? '' : '\n';
+      return prev + sep + '- [ ] ';
+    });
   };
 
   // --- archive / unarchive / permanent delete ---
@@ -279,6 +308,9 @@ export default function NoteDetail() {
                     value={editContent()}
                     onInput={(e) => setEditContent(e.currentTarget.value)}
                   />
+                  <button class="btn-secondary add-checkbox-btn" onClick={addCheckboxLine}>
+                    ☐ Add checkbox
+                  </button>
                 </>
               }
             >
@@ -293,9 +325,11 @@ export default function NoteDetail() {
               <h1 class="detail-title" onClick={startEdit}>
                 {displayTitle(n())}
               </h1>
-              <div class="detail-content" onClick={startEdit}>
-                {n().content}
-              </div>
+              <NoteContent
+                content={n().content}
+                onToggle={toggleCheckbox}
+                onTextClick={startEdit}
+              />
             </Show>
 
             <Show when={!n().archived_at}>

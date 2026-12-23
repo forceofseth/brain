@@ -100,5 +100,5 @@ pub fn validate_status(s: &str) -> bool {
 }
 
 pub fn validate_type(s: &str) -> bool {
-    matches!(s, "note" | "reminder" | "todo")
+    matches!(s, "note" | "reminder")
 }

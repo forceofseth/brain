@@ -34,7 +34,7 @@ pub async fn health() -> &'static str {
     "ok"
 }
 
-/// POST /notes — capture a note (or reminder/todo) into the inbox.
+/// POST /notes — capture a note or reminder into the inbox.
 pub async fn create_note(
     State(state): State<AppState>,
     Json(payload): Json<CreateNote>,
@@ -43,7 +43,7 @@ pub async fn create_note(
         return Err(bad_request("content must not be empty"));
     }
     if !validate_type(&payload.note_type) {
-        return Err(bad_request("type must be 'note', 'reminder' or 'todo'"));
+        return Err(bad_request("type must be 'note' or 'reminder'"));
     }
     if payload.note_type == "reminder" && payload.due.is_none() {
         return Err(bad_request("reminders require a 'due' datetime"));

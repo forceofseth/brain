@@ -4,7 +4,7 @@ export interface Note {
   content: string;
   source: string;
   status: 'inbox' | 'overview' | 'done';
-  type: 'note' | 'reminder' | 'todo';
+  type: 'note' | 'reminder';
   due: string | null;
   archived_at: string | null;
   created_at: string;

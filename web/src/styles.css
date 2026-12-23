@@ -520,6 +520,56 @@ h1.screen-title {
   flex: 1;
 }
 
+/* Checkbox items: a todo list is a note with "- [ ]" lines */
+.content-line {
+  min-height: 1.5em;
+}
+
+.checkbox-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 6px 0;
+}
+
+.checkbox-box {
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  margin-top: 2px;
+  border: 2px solid var(--chip-outline);
+  border-radius: 8px;
+  background: transparent;
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.checkbox-box.checked {
+  background: var(--chip-dark-bg);
+  border-color: var(--chip-dark-bg);
+}
+
+.checkbox-text {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+.checkbox-text.checked {
+  color: var(--secondary);
+  text-decoration: line-through;
+}
+
+.add-checkbox-btn {
+  margin-top: 12px;
+  align-self: flex-start;
+}
+
 .detail-content.editing,
 .detail-title-input,
 .detail-content-input {

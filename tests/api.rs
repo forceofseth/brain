@@ -361,6 +361,17 @@ async fn invalid_values_rejected() {
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // 'todo' is no longer a type — todo lists are notes with "- [ ]" content lines
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/notes",
+        Some(json!({"content": "x", "type": "todo"})),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
 }
 
 #[tokio::test]
