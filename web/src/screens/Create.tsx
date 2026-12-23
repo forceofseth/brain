@@ -36,6 +36,8 @@ export default function Create() {
   const [rewriting, setRewriting] = createSignal(false);
   /** Content before the last AI rewrite — non-null while undo is offered. */
   const [preRewrite, setPreRewrite] = createSignal<string | null>(null);
+  /** The exact text the AI last produced — flags the note on save. */
+  const [lastRewrite, setLastRewrite] = createSignal<string | null>(null);
 
   const rewrite = async () => {
     const c = content().trim();
@@ -44,6 +46,7 @@ export default function Create() {
     try {
       const out = await api.rewriteContent(c);
       setPreRewrite(content());
+      setLastRewrite(out);
       setContent(out);
     } catch (e) {
       showToast(e instanceof Error ? e.message : 'AI rewrite failed');
@@ -56,6 +59,7 @@ export default function Create() {
     const prev = preRewrite();
     if (prev !== null) setContent(prev);
     setPreRewrite(null);
+    setLastRewrite(null);
   };
 
   const canContinue = () => content().trim().length > 0;
@@ -69,6 +73,9 @@ export default function Create() {
         content: content().trim(),
         type: kind(),
         source: 'web',
+        // Flag the note when the saved content is exactly the AI rewrite —
+        // the rewrite button stays hidden until the content materially changes.
+        ...(content().trim() === lastRewrite() ? { ai_rewritten: true } : {}),
         ...(kind() === 'reminder'
           ? { due: combineDateTime(date(), time()) }
           : {}),
@@ -88,6 +95,7 @@ export default function Create() {
     setDate(new Date());
     setTime('09:00');
     setPreRewrite(null);
+    setLastRewrite(null);
     setStep('write');
   };
 

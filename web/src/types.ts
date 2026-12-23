@@ -14,6 +14,11 @@ export interface Note {
   has_pending_proposals: boolean;
   /** An AI job for this note is queued/running (spinner while waiting). */
   ai_job_pending: boolean;
+  /**
+   * Content still matches the last AI rewrite (whitespace-normalized) —
+   * the rewrite button is hidden; a material edit makes it reappear.
+   */
+  ai_rewritten: boolean;
 }
 
 /** An AI category suggestion (slice 5). */
@@ -38,6 +43,8 @@ export interface CreateNotePayload {
   due?: string | null;
   categories?: string[];
   source?: string;
+  /** True when the content being saved is an AI rewrite. */
+  ai_rewritten?: boolean;
 }
 
 export interface UpdateNotePayload {
@@ -46,4 +53,6 @@ export interface UpdateNotePayload {
   status?: string;
   due?: string;
   categories?: string[];
+  /** True when the content being saved is an AI rewrite. */
+  ai_rewritten?: boolean;
 }

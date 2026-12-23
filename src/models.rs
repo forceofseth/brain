@@ -14,8 +14,18 @@ pub struct Note {
     pub note_type: String,
     pub due: Option<String>,
     pub archived_at: Option<String>,
+    /// Normalized content as last saved from an AI rewrite (NULL = never
+    /// rewritten). Not exposed in the API; used to compute `ai_rewritten`.
+    #[serde(skip)]
+    pub ai_rewritten_content: Option<String>,
     pub created_at: String,
     pub updated_at: String,
+}
+
+/// Collapse all whitespace runs so that whitespace-only edits (extra spaces,
+/// blank lines, indentation) do not count as a content change.
+pub fn normalize_whitespace(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Note response: the note plus its categories.
@@ -28,6 +38,10 @@ pub struct NoteWithCategories {
     pub has_pending_proposals: bool,
     /// True while an AI job for this note is queued or running (spinner).
     pub ai_job_pending: bool,
+    /// True while the note's content still matches the last AI rewrite
+    /// (whitespace-normalized). The rewrite button is hidden then — it
+    /// reappears once the user materially edits the content.
+    pub ai_rewritten: bool,
 }
 
 /// A category with its note count (GET /categories item).
@@ -57,6 +71,9 @@ pub struct CreateNote {
     pub due: Option<String>,
     #[serde(default)]
     pub categories: Vec<String>,
+    /// True when the content being saved is an AI rewrite (sets ai_rewritten_at).
+    #[serde(default)]
+    pub ai_rewritten: bool,
 }
 
 /// PATCH /notes/{id} payload. Absent fields keep their current value.
@@ -68,6 +85,8 @@ pub struct UpdateNote {
     pub status: Option<String>,
     pub due: Option<String>,
     pub categories: Option<Vec<String>>,
+    /// True when the content being saved is an AI rewrite (sets ai_rewritten_at).
+    pub ai_rewritten: Option<bool>,
 }
 
 /// GET /notes query filters.

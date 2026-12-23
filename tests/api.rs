@@ -1132,6 +1132,8 @@ async fn ai_rewrite_excludes_todos_and_reattaches_verbatim() {
     assert!(prompt.contains("messy prose"));
     assert!(!prompt.contains("buy chalk"), "to-do leaked into prompt");
     assert!(!prompt.contains("book gym"), "to-do leaked into prompt");
+    // the app renders plain text — the prompt must forbid markdown syntax
+    assert!(prompt.contains("does NOT render markdown"));
 }
 
 #[tokio::test]
@@ -1182,4 +1184,85 @@ async fn ai_rewrite_guards() {
     )
     .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn ai_rewritten_flag_tracks_material_content_changes() {
+    let (app, _dir) = test_app().await;
+
+    // created as an AI rewrite → flagged
+    let (_, note) = call(
+        &app,
+        "POST",
+        "/notes",
+        Some(json!({"content": "rewritten text", "ai_rewritten": true})),
+        true,
+    )
+    .await;
+    let nid = note["id"].as_str().unwrap().to_string();
+    assert_eq!(note["ai_rewritten"], json!(true));
+
+    // saved again without any change → still flagged
+    let (_, n2) = call(
+        &app,
+        "PATCH",
+        &format!("/notes/{nid}"),
+        Some(json!({"title": "new title"})),
+        true,
+    )
+    .await;
+    assert_eq!(n2["ai_rewritten"], json!(true));
+
+    // whitespace-only change → still flagged (not a proper change)
+    let (_, n3) = call(
+        &app,
+        "PATCH",
+        &format!("/notes/{nid}"),
+        Some(json!({"content": "  rewritten   text\n\n"})),
+        true,
+    )
+    .await;
+    assert_eq!(n3["ai_rewritten"], json!(true));
+
+    // material change → flag clears, rewrite button reappears
+    let (_, n4) = call(
+        &app,
+        "PATCH",
+        &format!("/notes/{nid}"),
+        Some(json!({"content": "rewritten text plus new thoughts"})),
+        true,
+    )
+    .await;
+    assert_eq!(n4["ai_rewritten"], json!(false));
+
+    // plain create without the flag → not flagged
+    let (_, n5) = call(
+        &app,
+        "POST",
+        "/notes",
+        Some(json!({"content": "plain note"})),
+        true,
+    )
+    .await;
+    assert_eq!(n5["ai_rewritten"], json!(false));
+
+    // saving new AI output re-flags with the new content
+    let (_, n6) = call(
+        &app,
+        "PATCH",
+        &format!("/notes/{nid}"),
+        Some(json!({"content": "second rewrite", "ai_rewritten": true})),
+        true,
+    )
+    .await;
+    assert_eq!(n6["ai_rewritten"], json!(true));
+    let (_, n7) = call(
+        &app,
+        "PATCH",
+        &format!("/notes/{nid}"),
+        Some(json!({"content": "second rewrite edited"})),
+        true,
+    )
+    .await;
+    assert_eq!(n7["ai_rewritten"], json!(false));
 }

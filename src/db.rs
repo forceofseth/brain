@@ -32,12 +32,16 @@ pub async fn init(pool: &SqlitePool) -> Result<(), sqlx::Error> {
             note_type TEXT NOT NULL DEFAULT 'note',
             due TEXT,
             archived_at TEXT,
+            ai_rewritten_content TEXT,
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL
         )"#,
     )
     .execute(pool)
     .await?;
+    // CREATE TABLE IF NOT EXISTS does not alter existing tables — add new
+    // columns in place for databases created by older versions.
+    add_column_if_missing(pool, "notes", "ai_rewritten_content", "TEXT").await?;
     sqlx::query(
         r#"CREATE TABLE IF NOT EXISTS categories (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -118,6 +122,28 @@ pub async fn init(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     )
     .execute(pool)
     .await?;
+    Ok(())
+}
+
+/// Add a column to an existing table unless it is already there (in-place
+/// migration for databases created by older schema versions).
+async fn add_column_if_missing(
+    pool: &SqlitePool,
+    table: &str,
+    column: &str,
+    decl: &str,
+) -> Result<(), sqlx::Error> {
+    let exists: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM pragma_table_info(?) WHERE name = ?")
+            .bind(table)
+            .bind(column)
+            .fetch_one(pool)
+            .await?;
+    if exists == 0 {
+        sqlx::query(&format!("ALTER TABLE {table} ADD COLUMN {column} {decl}"))
+            .execute(pool)
+            .await?;
+    }
     Ok(())
 }
 

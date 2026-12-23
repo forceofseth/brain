@@ -171,17 +171,19 @@ pub fn is_todo_line(line: &str) -> bool {
         && b[4] == b']'
 }
 
-/// The rewrite prompt: nicer markdown formatting, same language and meaning,
-/// output is the note text only. To-do lines are never part of this prompt —
-/// they are excluded from the rewrite entirely (see rewrite_note).
+/// The rewrite prompt: clearer, well structured plain text. The app renders
+/// note content as plain text (no markdown rendering), so the model must not
+/// use markdown syntax. To-do lines are never part of this prompt — they are
+/// excluded from the rewrite entirely (see rewrite_note).
 pub fn rewrite_prompt(content: &str) -> String {
     let head = concat!(
         "You are a writing assistant inside a personal notes app.\n",
-        "Rewrite the note below so it is clear, well structured and nicely formatted\n",
-        "in markdown: short paragraphs, bullet lists, bold key terms where helpful.\n",
+        "Rewrite the note below so it is clear and well structured.\n",
         "\n",
         "Rules:\n",
         "- Keep the original meaning, facts and language. Do not invent content and do not remove information.\n",
+        "- Use plain text only, with simple hyphen bullet lists (\"- item\") where a list helps.\n",
+        "- The app does NOT render markdown: never use headings (#), bold or italic (** or *), tables, code blocks, links or any other markdown syntax.\n",
         "- Return ONLY the rewritten note text: no commentary, no preamble, no quotes.\n",
         "\n",
         "Note:\n\"\"\"\n",

@@ -9,8 +9,8 @@ use uuid::Uuid;
 use crate::{
     ai, db,
     models::{
-        validate_status, validate_type, CategoryCount, CreateCategory, CreateNote,
-        DeleteCategoryResult, ListQuery, Note, NoteQuery, NoteWithCategories, Proposal,
+        normalize_whitespace, validate_status, validate_type, CategoryCount, CreateCategory,
+        CreateNote, DeleteCategoryResult, ListQuery, Note, NoteQuery, NoteWithCategories, Proposal,
         RewritePayload, RewriteResponse, SearchQuery, UpdateNote,
     },
     AppState,
@@ -43,11 +43,18 @@ async fn with_categories(state: &AppState, note: Note) -> Result<NoteWithCategor
         .await
         .map_err(internal)?
         > 0;
+    // Rewrite button hidden while the content still matches the last AI
+    // rewrite (whitespace-normalized); a material edit makes it reappear.
+    let ai_rewritten = match &note.ai_rewritten_content {
+        Some(stored) => normalize_whitespace(&note.content) == normalize_whitespace(stored),
+        None => false,
+    };
     Ok(NoteWithCategories {
         note,
         categories,
         has_pending_proposals,
         ai_job_pending,
+        ai_rewritten,
     })
 }
 
@@ -95,8 +102,8 @@ pub async fn create_note(
     };
     let note = sqlx::query_as::<_, Note>(
         r#"INSERT INTO notes
-           (id, title, content, source, status, note_type, due, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+           (id, title, content, source, status, note_type, due, ai_rewritten_content, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            RETURNING *"#,
     )
     .bind(&id)
@@ -106,6 +113,11 @@ pub async fn create_note(
     .bind(status)
     .bind(&payload.note_type)
     .bind(&payload.due)
+    .bind(if payload.ai_rewritten {
+        Some(normalize_whitespace(&payload.content))
+    } else {
+        None
+    })
     .bind(&now)
     .bind(&now)
     .fetch_one(&state.pool)
@@ -248,7 +260,9 @@ pub async fn update_note(
 
     let note = sqlx::query_as::<_, Note>(
         r#"UPDATE notes
-           SET title = ?, content = ?, status = ?, due = ?, updated_at = ?
+           SET title = ?, content = ?, status = ?, due = ?,
+               ai_rewritten_content = CASE WHEN ? THEN ? ELSE ai_rewritten_content END,
+               updated_at = ?
            WHERE id = ?
            RETURNING *"#,
     )
@@ -256,6 +270,8 @@ pub async fn update_note(
     .bind(&content)
     .bind(&status)
     .bind(&due)
+    .bind(payload.ai_rewritten.unwrap_or(false))
+    .bind(normalize_whitespace(&content))
     .bind(&now)
     .bind(&id)
     .fetch_one(&state.pool)

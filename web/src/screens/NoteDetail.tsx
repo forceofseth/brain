@@ -54,6 +54,8 @@ export default function NoteDetail() {
   const [rewriting, setRewriting] = createSignal(false);
   /** Content before the last AI rewrite — non-null while undo is offered. */
   const [preRewrite, setPreRewrite] = createSignal<string | null>(null);
+  /** The exact text the AI last produced — flags the note on save. */
+  const [lastRewrite, setLastRewrite] = createSignal<string | null>(null);
   const [categoriesOpen, setCategoriesOpen] = createSignal(false);
   const [dateOpen, setDateOpen] = createSignal(false);
   const [confirmDelete, setConfirmDelete] = createSignal(false);
@@ -181,6 +183,7 @@ export default function NoteDetail() {
     setEditTitle(n.title);
     setEditContent(n.content);
     setPreRewrite(null);
+    setLastRewrite(null);
     setEditing(true);
   };
 
@@ -191,6 +194,9 @@ export default function NoteDetail() {
     await api.updateNote(n.id, {
       title: editTitle(),
       content: editContent(),
+      // Flag when the saved content is exactly the AI rewrite — the button
+      // stays hidden until the content materially changes.
+      ...(editContent() === lastRewrite() ? { ai_rewritten: true } : {}),
     });
     setEditing(false);
     refetch();
@@ -204,6 +210,7 @@ export default function NoteDetail() {
     try {
       const out = await api.rewriteContent(c);
       setPreRewrite(editContent());
+      setLastRewrite(out);
       setEditContent(out);
     } catch (e) {
       showToast(e instanceof Error ? e.message : 'AI rewrite failed');
@@ -216,6 +223,7 @@ export default function NoteDetail() {
     const prev = preRewrite();
     if (prev !== null) setEditContent(prev);
     setPreRewrite(null);
+    setLastRewrite(null);
   };
 
   // --- checkbox items (a todo list is just a note with "- [ ]" lines) ---
@@ -400,7 +408,7 @@ export default function NoteDetail() {
                     placeholder="Title"
                   />
                   <div class="edit-box">
-                    <Show when={n().type !== 'reminder'}>
+                    <Show when={n().type !== 'reminder' && !n().ai_rewritten}>
                       <div class="ai-rewrite-row">
                         <Show
                           when={preRewrite() === null}
