@@ -932,3 +932,64 @@ async fn ai_reject_and_reedit_rules() {
     );
     assert_eq!(job_count(&pool, "pending").await, 0);
 }
+
+/// Race guard: the worker checks the note's status before calling the model,
+/// but the note can leave the inbox while the model is still generating.
+/// insert_proposals must then drop the suggestions instead of landing them
+/// on an overview/archived note.
+#[tokio::test]
+async fn ai_proposals_dropped_when_note_leaves_inbox_mid_generation() {
+    let (app, _dir, pool) = test_app_full("{\"categories\": [\"Work\"]}", true).await;
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/categories",
+        Some(json!({"name": "Work"})),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    // note created in the inbox, then moved out while "the model thinks"
+    let (_, note) = call(
+        &app,
+        "POST",
+        "/notes",
+        Some(json!({"content": "race test"})),
+        true,
+    )
+    .await;
+    let nid = note["id"].as_str().unwrap().to_string();
+    let (status, _) = call(
+        &app,
+        "PATCH",
+        &format!("/notes/{nid}"),
+        Some(json!({"status": "overview"})),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let now = chrono::Utc::now().to_rfc3339();
+    brain::db::insert_proposals(&pool, &nid, &["Work".to_string()], &now)
+        .await
+        .unwrap();
+    let (_, proposals) = call(&app, "GET", &format!("/notes/{nid}/proposals"), None, true).await;
+    assert_eq!(proposals.as_array().unwrap().len(), 0);
+
+    // sanity: the same insert still works for a note that is in the inbox
+    let (_, note2) = call(
+        &app,
+        "POST",
+        "/notes",
+        Some(json!({"content": "inbox note"})),
+        true,
+    )
+    .await;
+    let nid2 = note2["id"].as_str().unwrap().to_string();
+    brain::db::insert_proposals(&pool, &nid2, &["Work".to_string()], &now)
+        .await
+        .unwrap();
+    let (_, proposals2) = call(&app, "GET", &format!("/notes/{nid2}/proposals"), None, true).await;
+    assert_eq!(proposals2.as_array().unwrap().len(), 1);
+}

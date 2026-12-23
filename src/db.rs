@@ -295,6 +295,10 @@ pub async fn finish_job(
 }
 
 /// Insert pending category proposals (skips names already proposed pending).
+/// Guarded atomically: proposals only land while the note is still an active
+/// inbox note — if it was moved out of the inbox while the model was
+/// generating, the suggestions are dropped instead of landing on an
+/// overview/archived note.
 pub async fn insert_proposals(
     pool: &SqlitePool,
     note_id: &str,
@@ -308,6 +312,11 @@ pub async fn insert_proposals(
              WHERE NOT EXISTS (
                  SELECT 1 FROM category_proposals
                  WHERE note_id = ? AND category_name = ? AND status = 'pending'
+             )
+             AND EXISTS (
+                 SELECT 1 FROM notes
+                 WHERE id = ? AND status = 'inbox'
+                   AND archived_at IS NULL AND note_type = 'note'
              )",
         )
         .bind(note_id)
@@ -315,6 +324,7 @@ pub async fn insert_proposals(
         .bind(now)
         .bind(note_id)
         .bind(name)
+        .bind(note_id)
         .execute(pool)
         .await?;
     }

@@ -94,9 +94,15 @@ export default function NoteDetail() {
     onCleanup(() => clearInterval(timer));
   });
 
-  const acceptSuggestion = async (id: number) => {
+  const acceptSuggestion = async (p: Proposal) => {
     try {
-      await api.acceptProposal(id);
+      await api.acceptProposal(p.id);
+      // Keep the sheet's local selection in sync — Save overwrites the
+      // note's categories with this list, so an accepted suggestion must
+      // be in it or Save would wipe the assignment.
+      setSelected((prev) =>
+        prev.includes(p.category_name) ? prev : [...prev, p.category_name],
+      );
       showToast('Category added');
       refetch();
       await loadProposals();
@@ -460,7 +466,7 @@ export default function NoteDetail() {
                     <span style={{ display: 'flex', gap: '4px' }}>
                       <button
                         class="icon-btn ai-accept"
-                        onClick={() => acceptSuggestion(p.id)}
+                        onClick={() => acceptSuggestion(p)}
                         aria-label={`Accept ${p.category_name}`}
                       >
                         <IconCheck size={17} />
