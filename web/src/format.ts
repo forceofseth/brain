@@ -1,9 +1,18 @@
 import type { Note } from './types';
 
-/** First line of a note's content (fallback title for old captures). */
+/**
+ * First plain-text line of a note's content (fallback title for old captures).
+ * Checkbox items ("- [ ] ...") never become titles — a list item is not a
+ * heading; if a note is only checkbox lines, the title falls back to "Untitled".
+ */
 export function firstLine(content: string): string {
-  const line = content.split('\n').find((l) => l.trim().length > 0) ?? '';
-  return line.trim();
+  for (const raw of content.split('\n')) {
+    const line = raw.trim();
+    if (!line) continue;
+    if (/^[-*]\s+\[[ xX]\]/.test(line)) continue; // checkbox item
+    return line;
+  }
+  return '';
 }
 
 /** Display title: explicit title, else first content line, else "Untitled". */

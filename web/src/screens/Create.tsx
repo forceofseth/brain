@@ -1,7 +1,7 @@
 import { createEffect, createSignal, onCleanup, Show } from 'solid-js';
 import { useNavigate } from '@solidjs/router';
 import { api } from '../api';
-import { combineDateTime } from '../format';
+import { combineDateTime, firstLine } from '../format';
 import { setNavHidden } from '../navstore';
 import Calendar from '../components/Calendar';
 import {
@@ -44,7 +44,7 @@ export default function Create() {
           : {}),
       };
       const note = await api.createNote(payload);
-      setSavedTitle(note.title || content().trim().split('\n')[0] || 'Note');
+      setSavedTitle(note.title || firstLine(content()) || 'Note');
       setStep('done');
     } finally {
       setBusy(false);
@@ -58,6 +58,14 @@ export default function Create() {
     setDate(new Date());
     setTime('09:00');
     setStep('write');
+  };
+
+  /** Append a new unchecked checkbox line to the content (todo lists). */
+  const addCheckboxLine = () => {
+    setContent((prev) => {
+      const sep = prev === '' || prev.endsWith('\n') ? '' : '\n';
+      return prev + sep + '- [ ] ';
+    });
   };
 
   return (
@@ -87,6 +95,13 @@ export default function Create() {
             onInput={(e) => setContent(e.currentTarget.value)}
             autofocus
           />
+          <button
+            type="button"
+            class="btn-secondary add-checkbox-btn"
+            onClick={addCheckboxLine}
+          >
+            ☐ Add checkbox
+          </button>
         </div>
       </Show>
 
@@ -177,7 +192,7 @@ export default function Create() {
           </button>
           <button
             class="btn-secondary"
-            onClick={() => navigate(kind() === 'reminder' ? '/overview' : '/inbox')}
+            onClick={() => navigate(kind() === 'reminder' ? '/overview?tab=reminders' : '/inbox')}
           >
             {kind() === 'reminder' ? 'Go to reminders' : 'Go to inbox'}
           </button>

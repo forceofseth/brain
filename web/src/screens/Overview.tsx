@@ -1,4 +1,5 @@
 import { createEffect, createResource, createSignal, For, Show } from 'solid-js';
+import { useSearchParams } from '@solidjs/router';
 import { api } from '../api';
 import {
   DATE_PRESET_LABELS,
@@ -11,7 +12,16 @@ import { IconFilter, IconSearch } from '../components/Icons';
 import type { CategoryCount, Note } from '../types';
 
 export default function Overview() {
-  const [tab, setTab] = createSignal<'notes' | 'reminders'>('notes');
+  const [searchParams] = useSearchParams();
+  const [tab, setTab] = createSignal<'notes' | 'reminders'>(
+    searchParams.tab === 'reminders' ? 'reminders' : 'notes',
+  );
+  // Sync the segment when the URL param changes (e.g. "Go to reminders"
+  // after creating a reminder).
+  createEffect(() => {
+    const t = searchParams.tab;
+    if (t === 'reminders' || t === 'notes') setTab(t);
+  });
   const [query, setQuery] = createSignal('');
   const [searchResults, setSearchResults] = createSignal<Note[] | null>(null);
   const [filterOpen, setFilterOpen] = createSignal(false);
