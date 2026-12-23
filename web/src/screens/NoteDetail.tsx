@@ -75,6 +75,12 @@ export default function NoteDetail() {
     const name = newCategory().trim();
     if (name && !selected().includes(name)) {
       setSelected((prev) => [...prev, name]);
+      // Register locally too, so unassigning before saving moves it to
+      // "Other categories" instead of making it vanish (the server only
+      // learns about it on save — categories exist via assignment).
+      setAllCategories((prev) =>
+        prev.some((c) => c.name === name) ? prev : [...prev, { name, count: 0 }],
+      );
     }
     setNewCategory('');
     setAddingCategory(false);
