@@ -39,10 +39,15 @@ async fn with_categories(state: &AppState, note: Note) -> Result<NoteWithCategor
         .await
         .map_err(internal)?
         > 0;
+    let ai_job_pending = db::pending_job_count(&state.pool, &note.id)
+        .await
+        .map_err(internal)?
+        > 0;
     Ok(NoteWithCategories {
         note,
         categories,
         has_pending_proposals,
+        ai_job_pending,
     })
 }
 

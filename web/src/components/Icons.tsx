@@ -104,6 +104,14 @@ export const IconX = (p: IconProps) => (
   </svg>
 );
 
+/** Sparkles — marks AI-generated suggestions. */
+export const IconSparkles = (p: IconProps) => (
+  <svg {...base(p.size ?? 16)}>
+    <path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9z" />
+    <path d="M18.5 15.5l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z" />
+  </svg>
+);
+
 export const IconSearch = (p: IconProps) => (
   <svg {...base(p.size ?? 18)}>
     <circle cx="11" cy="11" r="6.5" />

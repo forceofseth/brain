@@ -2,6 +2,7 @@ import type {
   CategoryCount,
   CreateNotePayload,
   Note,
+  Proposal,
   UpdateNotePayload,
 } from './types';
 
@@ -100,6 +101,13 @@ export const api = {
       `/categories/${encodeURIComponent(name)}`,
       { method: 'DELETE' },
     ),
+  // --- AI proposals (slice 5) ---
+  getProposals: (noteId: string): Promise<Proposal[]> =>
+    request<Proposal[]>(`/notes/${noteId}/proposals`),
+  acceptProposal: (id: number): Promise<Proposal> =>
+    request<Proposal>(`/proposals/${id}/accept`, { method: 'POST' }),
+  rejectProposal: (id: number): Promise<Proposal> =>
+    request<Proposal>(`/proposals/${id}/reject`, { method: 'POST' }),
   search: (q: string, archived = false): Promise<Note[]> =>
     request<Note[]>(
       `/search?q=${encodeURIComponent(q)}${archived ? '&archived=true' : ''}`,

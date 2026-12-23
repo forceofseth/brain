@@ -1,4 +1,4 @@
-import { createResource, createSignal, For, Show } from 'solid-js';
+import { createEffect, createResource, createSignal, For, onCleanup, Show } from 'solid-js';
 import { useLocation, useNavigate, useParams } from '@solidjs/router';
 import { api } from '../api';
 import {
@@ -20,11 +20,13 @@ import {
   IconCheckbox,
   IconChevronDown,
   IconChevronLeft,
+  IconSparkles,
   IconTag,
   IconTrash,
   IconUnarchive,
+  IconX,
 } from '../components/Icons';
-import type { CategoryCount, Note } from '../types';
+import type { CategoryCount, Note, Proposal } from '../types';
 
 export default function NoteDetail() {
   const params = useParams();
@@ -57,12 +59,59 @@ export default function NoteDetail() {
   const [selected, setSelected] = createSignal<string[]>([]);
   const [newCategory, setNewCategory] = createSignal('');
   const [addingCategory, setAddingCategory] = createSignal(false);
+  // --- AI proposals (slice 5) ---
+  const [aiProposals, setAiProposals] = createSignal<Proposal[]>([]);
+
+  const loadProposals = async () => {
+    const n = note();
+    if (!n) return;
+    try {
+      setAiProposals(await api.getProposals(n.id));
+    } catch {
+      /* proposals endpoint unavailable — ignore */
+    }
+  };
 
   const openCategories = async () => {
     const n = note();
     if (n) setSelected([...n.categories]);
     setCategoriesOpen(true);
     setAllCategories(await api.listCategories());
+    await loadProposals();
+  };
+
+  // While the sheet is open and the AI is still working, poll so the
+  // spinner turns into suggestions without the user closing anything.
+  createEffect(() => {
+    if (!categoriesOpen()) return;
+    const timer = setInterval(() => {
+      const n = note();
+      if (n?.ai_job_pending) {
+        refetch();
+        void loadProposals();
+      }
+    }, 3000);
+    onCleanup(() => clearInterval(timer));
+  });
+
+  const acceptSuggestion = async (id: number) => {
+    try {
+      await api.acceptProposal(id);
+      showToast('Category added');
+      refetch();
+      await loadProposals();
+    } catch {
+      showToast('Could not accept suggestion');
+    }
+  };
+
+  const rejectSuggestion = async (id: number) => {
+    try {
+      await api.rejectProposal(id);
+      await loadProposals();
+    } catch {
+      showToast('Could not dismiss suggestion');
+    }
   };
 
   const toggleCategory = (name: string) => {
@@ -377,12 +426,59 @@ export default function NoteDetail() {
         )}
       </Show>
 
-      {/* Categories sheet (AI suggestions arrive with slice 5) */}
+      {/* Categories sheet */}
       <Sheet
         open={categoriesOpen()}
         onClose={() => setCategoriesOpen(false)}
         title="Categories"
       >
+        {/* AI suggestions (slice 5) */}
+        <Show
+          when={
+            aiProposals().some((p) => p.status === 'pending') ||
+            (note()?.ai_job_pending ?? false)
+          }
+        >
+          <div class="sheet-section">
+            <h3 style={{ display: 'flex', 'align-items': 'center', gap: '8px' }}>
+              <IconSparkles size={18} /> AI suggestions
+            </h3>
+            <Show
+              when={aiProposals().some((p) => p.status === 'pending')}
+              fallback={
+                <div class="ai-thinking">
+                  <span class="spinner" /> AI is thinking…
+                </div>
+              }
+            >
+              <For each={aiProposals().filter((p) => p.status === 'pending')}>
+                {(p) => (
+                  <div class="ai-suggestion-row">
+                    <span class="chip outline">
+                      <span class="chip-label">{p.category_name}</span>
+                    </span>
+                    <span style={{ display: 'flex', gap: '4px' }}>
+                      <button
+                        class="icon-btn ai-accept"
+                        onClick={() => acceptSuggestion(p.id)}
+                        aria-label={`Accept ${p.category_name}`}
+                      >
+                        <IconCheck size={17} />
+                      </button>
+                      <button
+                        class="icon-btn"
+                        onClick={() => rejectSuggestion(p.id)}
+                        aria-label={`Dismiss ${p.category_name}`}
+                      >
+                        <IconX size={15} />
+                      </button>
+                    </span>
+                  </div>
+                )}
+              </For>
+            </Show>
+          </div>
+        </Show>
         <div class="sheet-section">
           <h3>Assigned categories</h3>
           <div class="chips">

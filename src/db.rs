@@ -383,3 +383,14 @@ pub async fn resolve_proposal(
     .await?;
     Ok(updated)
 }
+
+/// Count of pending/running AI jobs for a note (powers the "AI thinking" spinner).
+pub async fn pending_job_count(pool: &SqlitePool, note_id: &str) -> Result<i64, sqlx::Error> {
+    let (count,) = sqlx::query_as::<_, (i64,)>(
+        "SELECT COUNT(*) FROM ai_jobs WHERE note_id = ? AND status IN ('pending', 'running')",
+    )
+    .bind(note_id)
+    .fetch_one(pool)
+    .await?;
+    Ok(count)
+}

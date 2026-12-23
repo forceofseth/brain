@@ -1,7 +1,7 @@
 import { For, Show } from 'solid-js';
 import { A } from '@solidjs/router';
 import { displayTitle, parseContentLines } from '../format';
-import { IconCheckCircle, IconCircle } from './Icons';
+import { IconCheckCircle, IconCircle, IconSparkles } from './Icons';
 import type { Note } from '../types';
 
 /** Card used in the 2-column grid (notes, reminders, archive). */
@@ -16,6 +16,17 @@ export default function NoteCard(props: {
 
   return (
     <div class={`note-card${props.note.status === 'done' ? ' done' : ''}`}>
+      {/* AI state badge: sparkles = suggestions waiting, spinner = AI thinking */}
+      <Show when={props.note.has_pending_proposals}>
+        <span class="card-ai-badge" title="AI suggestions waiting">
+          <IconSparkles size={13} />
+        </span>
+      </Show>
+      <Show when={props.note.ai_job_pending && !props.note.has_pending_proposals}>
+        <span class="card-ai-badge thinking" title="AI is categorizing…">
+          <span class="spinner small" />
+        </span>
+      </Show>
       <Show when={props.checkable}>
         <button
           class="card-check"

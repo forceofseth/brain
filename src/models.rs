@@ -26,6 +26,8 @@ pub struct NoteWithCategories {
     pub categories: Vec<String>,
     /// True when the AI has pending category suggestions for this note.
     pub has_pending_proposals: bool,
+    /// True while an AI job for this note is queued or running (spinner).
+    pub ai_job_pending: bool,
 }
 
 /// A category with its note count (GET /categories item).

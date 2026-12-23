@@ -10,6 +10,20 @@ export interface Note {
   created_at: string;
   updated_at: string;
   categories: string[];
+  /** AI has pending category suggestions for this note. */
+  has_pending_proposals: boolean;
+  /** An AI job for this note is queued/running (spinner while waiting). */
+  ai_job_pending: boolean;
+}
+
+/** An AI category suggestion (slice 5). */
+export interface Proposal {
+  id: number;
+  note_id: string;
+  category_name: string;
+  status: 'pending' | 'accepted' | 'rejected';
+  created_at: string;
+  resolved_at: string | null;
 }
 
 export interface CategoryCount {
