@@ -673,6 +673,66 @@ h1.screen-title {
   color: var(--text);
 }
 
+/* ---------- AI rewrite (user-initiated) ---------- */
+
+.ai-rewrite-row {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 6px;
+}
+
+.ghost-ai-rewrite {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: none;
+  border-radius: 12px;
+  background: var(--chip-light-bg);
+  color: var(--secondary);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.ghost-ai-rewrite:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.ghost-ai-rewrite:active:not(:disabled) {
+  background: var(--separator);
+  color: var(--text);
+}
+
+.ai-undo-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 5px 4px 12px;
+  border-radius: 999px;
+  background: var(--chip-light-bg);
+  font-size: 13px;
+  color: var(--secondary);
+}
+
+.ai-undo-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ai-undo-btn {
+  border: none;
+  border-radius: 999px;
+  background: var(--chip-dark-bg);
+  color: var(--chip-dark-text);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 4px 12px;
+  cursor: pointer;
+}
+
 .detail-footer {
   margin-top: auto;
   padding: 16px 0 calc(16px + env(safe-area-inset-bottom));

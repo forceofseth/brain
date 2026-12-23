@@ -48,6 +48,7 @@ pub fn build_app(state: AppState) -> Router {
         .route("/notes/{id}/proposals", get(routes::list_note_proposals))
         .route("/proposals/{id}/accept", post(routes::accept_proposal))
         .route("/proposals/{id}/reject", post(routes::reject_proposal))
+        .route("/ai/rewrite", post(routes::ai_rewrite))
         .layer(middleware::from_fn_with_state(
             state.clone(),
             auth::require_token,

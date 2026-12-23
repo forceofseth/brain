@@ -108,6 +108,14 @@ export const api = {
     request<Proposal>(`/proposals/${id}/accept`, { method: 'POST' }),
   rejectProposal: (id: number): Promise<Proposal> =>
     request<Proposal>(`/proposals/${id}/reject`, { method: 'POST' }),
+  // --- AI rewrite (user-initiated, synchronous) ---
+  rewriteContent: async (content: string): Promise<string> => {
+    const resp = await request<{ content: string }>('/ai/rewrite', {
+      method: 'POST',
+      body: JSON.stringify({ content }),
+    });
+    return resp.content;
+  },
   search: (q: string, archived = false): Promise<Note[]> =>
     request<Note[]>(
       `/search?q=${encodeURIComponent(q)}${archived ? '&archived=true' : ''}`,

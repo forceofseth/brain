@@ -42,6 +42,9 @@ impl std::fmt::Display for AiError {
 pub trait AiProvider: Send + Sync {
     /// Prompt in → JSON text out (the caller parses and validates it).
     async fn generate_json(&self, prompt: &str) -> Result<String, AiError>;
+
+    /// Prompt in → plain text out (used for the note rewrite feature).
+    async fn generate_text(&self, prompt: &str) -> Result<String, AiError>;
 }
 
 /// Ollama over its local HTTP API (container-to-container on one host).
@@ -64,13 +67,25 @@ impl OllamaProvider {
 #[async_trait]
 impl AiProvider for OllamaProvider {
     async fn generate_json(&self, prompt: &str) -> Result<String, AiError> {
-        let body = json!({
+        self.generate(prompt, true).await
+    }
+
+    async fn generate_text(&self, prompt: &str) -> Result<String, AiError> {
+        self.generate(prompt, false).await
+    }
+}
+
+impl OllamaProvider {
+    async fn generate(&self, prompt: &str, json_mode: bool) -> Result<String, AiError> {
+        let mut body = json!({
             "model": self.model,
             "prompt": prompt,
-            "format": "json",
             "stream": false,
             "options": { "temperature": 0 }
         });
+        if json_mode {
+            body["format"] = json!("json");
+        }
         let resp = self
             .client
             .post(format!("{}/api/generate", self.base_url))
@@ -143,6 +158,73 @@ pub fn parse_suggestions(
         if out.len() == 3 {
             break;
         }
+    }
+    Ok(out)
+}
+
+/// True for to-do list lines ("- [ ] …", "- [x] …", also "* [ ] …").
+pub fn is_todo_line(line: &str) -> bool {
+    let b = line.trim_start().as_bytes();
+    b.len() >= 5
+        && (b.starts_with(b"- [") || b.starts_with(b"* ["))
+        && matches!(b[3], b' ' | b'x' | b'X')
+        && b[4] == b']'
+}
+
+/// The rewrite prompt: nicer markdown formatting, same language and meaning,
+/// output is the note text only. To-do lines are never part of this prompt —
+/// they are excluded from the rewrite entirely (see rewrite_note).
+pub fn rewrite_prompt(content: &str) -> String {
+    let head = concat!(
+        "You are a writing assistant inside a personal notes app.\n",
+        "Rewrite the note below so it is clear, well structured and nicely formatted\n",
+        "in markdown: short paragraphs, bullet lists, bold key terms where helpful.\n",
+        "\n",
+        "Rules:\n",
+        "- Keep the original meaning, facts and language. Do not invent content and do not remove information.\n",
+        "- Return ONLY the rewritten note text: no commentary, no preamble, no quotes.\n",
+        "\n",
+        "Note:\n\"\"\"\n",
+    );
+    format!("{head}{content}\n\"\"\"")
+}
+
+/// Rewrite note content via the provider. To-do lines ("- [ ] …") are
+/// excluded from the rewrite entirely: they are never sent to the model and
+/// are re-attached verbatim (original text and order) at the end, so the AI
+/// cannot touch them. Only the prose is rewritten.
+pub async fn rewrite_note(provider: &dyn AiProvider, content: &str) -> Result<String, AiError> {
+    let mut prose: Vec<&str> = Vec::new();
+    let mut todos: Vec<&str> = Vec::new();
+    for line in content.lines() {
+        if is_todo_line(line) {
+            todos.push(line);
+        } else {
+            prose.push(line);
+        }
+    }
+    let prose_text = prose.join("\n");
+    if prose_text.trim().is_empty() {
+        return Err(AiError::Malformed(
+            "nothing to rewrite — the note only contains to-do items".into(),
+        ));
+    }
+    let text = provider.generate_text(&rewrite_prompt(&prose_text)).await?;
+    let rewritten = text.trim();
+    if rewritten.is_empty() {
+        return Err(AiError::Malformed(
+            "the model returned an empty rewrite".into(),
+        ));
+    }
+    if todos.is_empty() {
+        return Ok(rewritten.to_string());
+    }
+    // Re-attach the untouched to-do lines at the end, verbatim, original order.
+    let mut out = String::with_capacity(rewritten.len() + 64);
+    out.push_str(rewritten);
+    for todo in todos {
+        out.push('\n');
+        out.push_str(todo);
     }
     Ok(out)
 }

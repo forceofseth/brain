@@ -11,9 +11,10 @@ use tower::ServiceExt;
 
 const TOKEN: &str = "test-token";
 
-/// Mock AI provider for tests: returns a canned JSON response.
+/// Mock AI provider for tests: returns canned JSON / text responses.
 struct MockProvider {
     response: String,
+    text_response: String,
 }
 
 #[async_trait::async_trait]
@@ -21,11 +22,22 @@ impl brain::ai::AiProvider for MockProvider {
     async fn generate_json(&self, _prompt: &str) -> Result<String, brain::ai::AiError> {
         Ok(self.response.clone())
     }
+    async fn generate_text(&self, _prompt: &str) -> Result<String, brain::ai::AiError> {
+        Ok(self.text_response.clone())
+    }
 }
 
 fn mock_provider(response: &str) -> Arc<dyn brain::ai::AiProvider> {
     Arc::new(MockProvider {
         response: response.to_string(),
+        text_response: response.to_string(),
+    })
+}
+
+fn mock_provider_text(text: &str) -> Arc<dyn brain::ai::AiProvider> {
+    Arc::new(MockProvider {
+        response: "{}".to_string(),
+        text_response: text.to_string(),
     })
 }
 
@@ -992,4 +1004,182 @@ async fn ai_proposals_dropped_when_note_leaves_inbox_mid_generation() {
         .unwrap();
     let (_, proposals2) = call(&app, "GET", &format!("/notes/{nid2}/proposals"), None, true).await;
     assert_eq!(proposals2.as_array().unwrap().len(), 1);
+}
+
+/// Test app whose AI provider returns a canned plain-text rewrite.
+async fn test_app_rewrite(
+    text_response: &str,
+    ai_enabled: bool,
+) -> (Router, tempfile::TempDir, sqlx::SqlitePool) {
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("test.db");
+    let pool = db::connect_and_init(db_path.to_str().unwrap())
+        .await
+        .unwrap();
+    let state = AppState {
+        pool: pool.clone(),
+        token: Arc::new(TOKEN.to_string()),
+        ai_provider: mock_provider_text(text_response),
+        ai_enabled,
+    };
+    (build_app(state), dir, pool)
+}
+
+/// Like call(), but keeps the raw body text (error responses are plain text).
+async fn call_raw(
+    app: &Router,
+    method: &str,
+    uri: &str,
+    body: Option<Value>,
+    auth: bool,
+) -> (StatusCode, String) {
+    let mut builder = Request::builder().method(method).uri(uri);
+    if body.is_some() {
+        builder = builder.header("content-type", "application/json");
+    }
+    if auth {
+        builder = builder.header("authorization", format!("Bearer {TOKEN}"));
+    }
+    let req = builder
+        .body(Body::from(body.map(|b| b.to_string()).unwrap_or_default()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let status = resp.status();
+    let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+    (status, String::from_utf8_lossy(&bytes).to_string())
+}
+
+#[tokio::test]
+async fn ai_rewrite_happy_path_preserves_todos() {
+    // the model only ever sees the prose; to-dos come back untouched
+    let (app, _dir, _pool) =
+        test_app_rewrite("Weekly training\n\n- hangboard on Monday", true).await;
+    let (status, body) = call(
+        &app,
+        "POST",
+        "/ai/rewrite",
+        Some(json!({"content": "training for the week\n- [ ] buy chalk\n- [x] book gym"})),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        body["content"],
+        json!("Weekly training\n\n- hangboard on Monday\n- [ ] buy chalk\n- [x] book gym")
+    );
+
+    // no to-dos in the note → plain rewritten prose
+    let (status, body) = call(
+        &app,
+        "POST",
+        "/ai/rewrite",
+        Some(json!({"content": "training for the week"})),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        body["content"],
+        json!("Weekly training\n\n- hangboard on Monday")
+    );
+}
+
+#[tokio::test]
+async fn ai_rewrite_excludes_todos_and_reattaches_verbatim() {
+    // capturing mock: records the prompt the model actually receives
+    struct Cap {
+        seen: Arc<std::sync::Mutex<String>>,
+    }
+    #[async_trait::async_trait]
+    impl brain::ai::AiProvider for Cap {
+        async fn generate_json(&self, _p: &str) -> Result<String, brain::ai::AiError> {
+            Ok("{}".into())
+        }
+        async fn generate_text(&self, p: &str) -> Result<String, brain::ai::AiError> {
+            *self.seen.lock().unwrap() = p.to_string();
+            Ok("Rewritten prose".into())
+        }
+    }
+    let seen = Arc::new(std::sync::Mutex::new(String::new()));
+    let dir = tempfile::tempdir().unwrap();
+    let pool = db::connect_and_init(dir.path().join("test.db").to_str().unwrap())
+        .await
+        .unwrap();
+    let state = AppState {
+        pool: pool.clone(),
+        token: Arc::new(TOKEN.to_string()),
+        ai_provider: Arc::new(Cap { seen: seen.clone() }),
+        ai_enabled: true,
+    };
+    let app = build_app(state);
+
+    let (status, body) = call(
+        &app,
+        "POST",
+        "/ai/rewrite",
+        Some(json!({"content": "messy prose\n- [ ] buy chalk\n- [x] book gym"})),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    // to-dos re-attached verbatim, original order, after the rewritten prose
+    assert_eq!(
+        body["content"],
+        json!("Rewritten prose\n- [ ] buy chalk\n- [x] book gym")
+    );
+    // …and the model never saw them
+    let prompt = seen.lock().unwrap().clone();
+    assert!(prompt.contains("messy prose"));
+    assert!(!prompt.contains("buy chalk"), "to-do leaked into prompt");
+    assert!(!prompt.contains("book gym"), "to-do leaked into prompt");
+}
+
+#[tokio::test]
+async fn ai_rewrite_guards() {
+    // AI disabled → 503
+    let (app, _dir, _pool) = test_app_rewrite("x", false).await;
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/ai/rewrite",
+        Some(json!({"content": "hello"})),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+
+    // empty content → 400
+    let (app, _dir, _pool) = test_app_rewrite("x", true).await;
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/ai/rewrite",
+        Some(json!({"content": "   "})),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // only to-do items, no prose → 422 nothing to rewrite
+    let (status, text) = call_raw(
+        &app,
+        "POST",
+        "/ai/rewrite",
+        Some(json!({"content": "- [ ] one\n- [x] two"})),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(text.contains("nothing to rewrite"), "unexpected: {text}");
+
+    // auth still required
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/ai/rewrite",
+        Some(json!({"content": "hello"})),
+        false,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
 }

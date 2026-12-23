@@ -11,7 +11,9 @@ import {
   IconChevronDown,
   IconChevronLeft,
   IconDoc,
+  IconSparkles,
 } from '../components/Icons';
+import { showToast } from '../toaststore';
 
 type Step = 'write' | 'type' | 'done';
 
@@ -30,10 +32,37 @@ export default function Create() {
   const [savedTitle, setSavedTitle] = createSignal('');
   const [busy, setBusy] = createSignal(false);
 
+  // --- AI rewrite (notes only; reminders never show the button) ---
+  const [rewriting, setRewriting] = createSignal(false);
+  /** Content before the last AI rewrite — non-null while undo is offered. */
+  const [preRewrite, setPreRewrite] = createSignal<string | null>(null);
+
+  const rewrite = async () => {
+    const c = content().trim();
+    if (!c || rewriting()) return;
+    setRewriting(true);
+    try {
+      const out = await api.rewriteContent(c);
+      setPreRewrite(content());
+      setContent(out);
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : 'AI rewrite failed');
+    } finally {
+      setRewriting(false);
+    }
+  };
+
+  const undoRewrite = () => {
+    const prev = preRewrite();
+    if (prev !== null) setContent(prev);
+    setPreRewrite(null);
+  };
+
   const canContinue = () => content().trim().length > 0;
 
   const save = async () => {
     setBusy(true);
+    setPreRewrite(null);
     try {
       const payload = {
         title: title().trim(),
@@ -58,6 +87,7 @@ export default function Create() {
     setKind('note');
     setDate(new Date());
     setTime('09:00');
+    setPreRewrite(null);
     setStep('write');
   };
 
@@ -89,11 +119,43 @@ export default function Create() {
             value={title()}
             onInput={(e) => setTitle(e.currentTarget.value)}
           />
+          <Show when={kind() === 'note'}>
+            <div class="ai-rewrite-row">
+              <Show
+                when={preRewrite() === null}
+                fallback={
+                  <div class="ai-undo-bar">
+                    <span class="ai-undo-label">
+                      <IconSparkles size={14} /> Rewritten by AI
+                    </span>
+                    <button type="button" class="ai-undo-btn" onClick={undoRewrite}>
+                      Undo
+                    </button>
+                  </div>
+                }
+              >
+                <button
+                  type="button"
+                  class="ghost-ai-rewrite"
+                  onClick={rewrite}
+                  disabled={rewriting() || !content().trim()}
+                >
+                  <Show when={!rewriting()} fallback={<span class="spinner" />}>
+                    <IconSparkles size={15} />
+                  </Show>
+                  <span>{rewriting() ? 'Rewriting…' : 'Rewrite with AI'}</span>
+                </button>
+              </Show>
+            </div>
+          </Show>
           <textarea
             class="create-content-input"
             placeholder="What's on your mind?"
             value={content()}
-            onInput={(e) => setContent(e.currentTarget.value)}
+            onInput={(e) => {
+              setContent(e.currentTarget.value);
+              setPreRewrite(null); // manual edits dismiss the undo offer
+            }}
             autofocus
           />
           <button

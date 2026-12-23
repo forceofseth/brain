@@ -120,6 +120,19 @@ pub struct DeleteCategoryResult {
     pub affected_notes: i64,
 }
 
+/// POST /ai/rewrite payload: the note content to rewrite.
+#[derive(Debug, Deserialize)]
+pub struct RewritePayload {
+    pub content: String,
+}
+
+/// POST /ai/rewrite response: the rewritten content. The note itself is
+/// never modified by this endpoint — the client applies (or discards) it.
+#[derive(Debug, Serialize)]
+pub struct RewriteResponse {
+    pub content: String,
+}
+
 /// A row of the ai_jobs queue (AI work backlog).
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
 pub struct AiJob {

@@ -7,11 +7,11 @@ use chrono::Utc;
 use uuid::Uuid;
 
 use crate::{
-    db,
+    ai, db,
     models::{
         validate_status, validate_type, CategoryCount, CreateCategory, CreateNote,
         DeleteCategoryResult, ListQuery, Note, NoteQuery, NoteWithCategories, Proposal,
-        SearchQuery, UpdateNote,
+        RewritePayload, RewriteResponse, SearchQuery, UpdateNote,
     },
     AppState,
 };
@@ -555,4 +555,36 @@ pub async fn reject_proposal(
             )
         })?;
     Ok(Json(updated))
+}
+
+/// POST /ai/rewrite — rewrite note content with the AI (user-initiated,
+/// synchronous: the UI shows a spinner while the model works). The note
+/// itself is never modified here; the client applies or discards the result.
+/// To-do lines are excluded from the rewrite entirely — never sent to the
+/// model, re-attached verbatim afterwards.
+pub async fn ai_rewrite(
+    State(state): State<AppState>,
+    Json(payload): Json<RewritePayload>,
+) -> Result<Json<RewriteResponse>, ApiError> {
+    if !state.ai_enabled {
+        return Err((
+            StatusCode::SERVICE_UNAVAILABLE,
+            "AI is not enabled on this instance".to_string(),
+        ));
+    }
+    let content = payload.content.trim();
+    if content.is_empty() {
+        return Err(bad_request("content must not be empty"));
+    }
+    match ai::rewrite_note(state.ai_provider.as_ref(), content).await {
+        Ok(rewritten) => Ok(Json(RewriteResponse { content: rewritten })),
+        Err(ai::AiError::Unavailable(m)) => Err((
+            StatusCode::SERVICE_UNAVAILABLE,
+            format!("AI unavailable: {m}"),
+        )),
+        Err(ai::AiError::Http(s)) => {
+            Err((StatusCode::BAD_GATEWAY, format!("AI returned HTTP {s}")))
+        }
+        Err(ai::AiError::Malformed(m)) => Err((StatusCode::UNPROCESSABLE_ENTITY, m)),
+    }
 }

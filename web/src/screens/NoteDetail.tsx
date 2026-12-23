@@ -50,6 +50,10 @@ export default function NoteDetail() {
   const [editing, setEditing] = createSignal(false);
   const [editTitle, setEditTitle] = createSignal('');
   const [editContent, setEditContent] = createSignal('');
+  // --- AI rewrite (edit mode, notes only) ---
+  const [rewriting, setRewriting] = createSignal(false);
+  /** Content before the last AI rewrite — non-null while undo is offered. */
+  const [preRewrite, setPreRewrite] = createSignal<string | null>(null);
   const [categoriesOpen, setCategoriesOpen] = createSignal(false);
   const [dateOpen, setDateOpen] = createSignal(false);
   const [confirmDelete, setConfirmDelete] = createSignal(false);
@@ -176,18 +180,42 @@ export default function NoteDetail() {
     if (!n) return;
     setEditTitle(n.title);
     setEditContent(n.content);
+    setPreRewrite(null);
     setEditing(true);
   };
 
   const saveEdit = async () => {
     const n = note();
     if (!n || !editContent().trim()) return;
+    setPreRewrite(null);
     await api.updateNote(n.id, {
       title: editTitle(),
       content: editContent(),
     });
     setEditing(false);
     refetch();
+  };
+
+  // --- AI rewrite (notes only; reminders never show the button) ---
+  const rewrite = async () => {
+    const c = editContent().trim();
+    if (!c || rewriting()) return;
+    setRewriting(true);
+    try {
+      const out = await api.rewriteContent(c);
+      setPreRewrite(editContent());
+      setEditContent(out);
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : 'AI rewrite failed');
+    } finally {
+      setRewriting(false);
+    }
+  };
+
+  const undoRewrite = () => {
+    const prev = preRewrite();
+    if (prev !== null) setEditContent(prev);
+    setPreRewrite(null);
   };
 
   // --- checkbox items (a todo list is just a note with "- [ ]" lines) ---
@@ -372,10 +400,46 @@ export default function NoteDetail() {
                     placeholder="Title"
                   />
                   <div class="edit-box">
+                    <Show when={n().type !== 'reminder'}>
+                      <div class="ai-rewrite-row">
+                        <Show
+                          when={preRewrite() === null}
+                          fallback={
+                            <div class="ai-undo-bar">
+                              <span class="ai-undo-label">
+                                <IconSparkles size={14} /> Rewritten by AI
+                              </span>
+                              <button
+                                type="button"
+                                class="ai-undo-btn"
+                                onClick={undoRewrite}
+                              >
+                                Undo
+                              </button>
+                            </div>
+                          }
+                        >
+                          <button
+                            type="button"
+                            class="ghost-ai-rewrite"
+                            onClick={rewrite}
+                            disabled={rewriting() || !editContent().trim()}
+                          >
+                            <Show when={!rewriting()} fallback={<span class="spinner" />}>
+                              <IconSparkles size={15} />
+                            </Show>
+                            <span>{rewriting() ? 'Rewriting…' : 'Rewrite with AI'}</span>
+                          </button>
+                        </Show>
+                      </div>
+                    </Show>
                     <textarea
                       class="detail-content-input"
                       value={editContent()}
-                      onInput={(e) => setEditContent(e.currentTarget.value)}
+                      onInput={(e) => {
+                        setEditContent(e.currentTarget.value);
+                        setPreRewrite(null); // manual edits dismiss the undo offer
+                      }}
                     />
                     <button
                       type="button"
