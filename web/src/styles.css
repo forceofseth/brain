@@ -107,13 +107,28 @@ h1.screen-title {
 
 .header-row {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
+  gap: 12px;
+  margin: 8px 0 20px;
 }
 
+.header-row h1.screen-title {
+  margin: 0;
+}
+
+/* Inbox counter as a small pill, matching the chip design language */
 .header-count {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: var(--chip-light-bg);
   color: var(--secondary);
-  font-size: 17px;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 /* ---------- Buttons ---------- */
