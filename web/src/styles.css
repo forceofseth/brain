@@ -701,6 +701,18 @@ h1.screen-title {
   margin: 0 auto 18px;
 }
 
+/* Drag zone: handle + header follow the finger for swipe-down-to-dismiss. */
+.sheet-drag-zone {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+}
+
+.sheet-drag-zone:active {
+  cursor: grabbing;
+}
+
 .sheet h2 {
   font-size: 26px;
   font-weight: 700;
