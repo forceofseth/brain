@@ -138,12 +138,20 @@ export default function NoteDetail() {
     const archived = await api.archiveNote(n.id);
     navigate(basePath(), { replace: true });
     showToast('Note archived', {
-      actionLabel: 'Undo',
-      onAction: async () => {
-        const restored = await api.unarchiveNote(archived.id);
-        navigate(activePath(restored), { replace: true });
-        showToast('Archive undone');
-      },
+      actions: [
+        {
+          label: 'Undo',
+          onClick: async () => {
+            const restored = await api.unarchiveNote(archived.id);
+            navigate(activePath(restored), { replace: true });
+            showToast('Archive undone');
+          },
+        },
+        {
+          label: 'Archive',
+          onClick: () => navigate('/archive'),
+        },
+      ],
     });
   };
 
