@@ -1,5 +1,13 @@
 # Caddy automatically obtains and renews the Let's Encrypt certificate for $DOMAIN.
 {$DOMAIN} {
+	# Cache policy: HTML must always revalidate (it references the newest
+	# content-hashed bundle — this is what propagates deploys to installed
+	# PWAs); hashed assets are immutable and cacheable for a year.
+	@html path / /index.html
+	header @html Cache-Control "no-cache"
+	@assets path /assets/*
+	header @assets Cache-Control "public, max-age=31536000, immutable"
+
 	# Access log for the fail2ban "caddy-401" jail (rate-limits bearer-token
 	# brute force against the app). Written into the caddy-data volume; on the
 	# host it appears at /var/lib/docker/volumes/brain_caddy-data/_data/access.log
