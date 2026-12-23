@@ -1,6 +1,6 @@
-import { Show } from 'solid-js';
+import { For, Show } from 'solid-js';
 import { A } from '@solidjs/router';
-import { displayTitle } from '../format';
+import { displayTitle, parseContentLines } from '../format';
 import { IconCheckCircle, IconCircle } from './Icons';
 import type { Note } from '../types';
 
@@ -11,6 +11,9 @@ export default function NoteCard(props: {
   checkable?: boolean;
   onToggleDone?: () => void;
 }) {
+  const lines = () => parseContentLines(props.note.content);
+  const PREVIEW_LINES = 5;
+
   return (
     <div class={`note-card${props.note.status === 'done' ? ' done' : ''}`}>
       <Show when={props.checkable}>
@@ -37,7 +40,28 @@ export default function NoteCard(props: {
         }}
       >
         <div class="card-title">{displayTitle(props.note)}</div>
-        <div class="card-body">{props.note.content}</div>
+        <div class="card-body">
+          <For each={lines().slice(0, PREVIEW_LINES)}>
+            {(line) => (
+              <Show
+                when={line.checkbox}
+                fallback={<div class="card-line">{line.text || '\u00A0'}</div>}
+              >
+                <div class="card-check-line">
+                  <span class={`card-check-box${line.checked ? ' checked' : ''}`}>
+                    {line.checked ? '✓' : ''}
+                  </span>
+                  <span class={`card-check-text${line.checked ? ' checked' : ''}`}>
+                    {line.text}
+                  </span>
+                </div>
+              </Show>
+            )}
+          </For>
+          <Show when={lines().length > PREVIEW_LINES}>
+            <div class="card-line">…</div>
+          </Show>
+        </div>
         <div class="card-chips">
           <Show when={props.note.categories.length > 0}>
             <span class="card-chip">{props.note.categories[0]}</span>

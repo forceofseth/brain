@@ -1,5 +1,24 @@
 import type { Note } from './types';
 
+/** A parsed content line: checkbox items ("- [ ] x") vs plain text. */
+export interface ContentLine {
+  checkbox: boolean;
+  checked: boolean;
+  text: string;
+}
+
+const CHECKBOX_RE = /^\s*[-*]\s+\[([ xX])\]\s*(.*)$/;
+
+/** Parse note content into lines; "- [ ]"/"- [x]" lines become checkbox items. */
+export function parseContentLines(content: string): ContentLine[] {
+  return content.split('\n').map((line) => {
+    const m = line.match(CHECKBOX_RE);
+    return m
+      ? { checkbox: true, checked: m[1].toLowerCase() === 'x', text: m[2] }
+      : { checkbox: false, checked: false, text: line };
+  });
+}
+
 /**
  * First plain-text line of a note's content (fallback title for old captures).
  * Checkbox items ("- [ ] ...") never become titles — a list item is not a
@@ -9,7 +28,7 @@ export function firstLine(content: string): string {
   for (const raw of content.split('\n')) {
     const line = raw.trim();
     if (!line) continue;
-    if (/^[-*]\s+\[[ xX]\]/.test(line)) continue; // checkbox item
+    if (CHECKBOX_RE.test(line)) continue; // checkbox item
     return line;
   }
   return '';

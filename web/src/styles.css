@@ -348,12 +348,58 @@ h1.screen-title {
   color: var(--secondary);
   font-size: 13px;
   line-height: 1.4;
-  display: -webkit-box;
-  -webkit-line-clamp: 5;
-  -webkit-box-orient: vertical;
   overflow: hidden;
   flex: 1;
   overflow-wrap: anywhere;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.note-card .card-line {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Checkbox lines in the card preview: mini static checkboxes (tap card to open) */
+.note-card .card-check-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+
+.note-card .card-check-box {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  margin-top: 1px;
+  border: 1.5px solid var(--chip-outline);
+  border-radius: 5px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 700;
+  color: #fff;
+}
+
+.note-card .card-check-box.checked {
+  background: var(--chip-dark-bg);
+  border-color: var(--chip-dark-bg);
+}
+
+.note-card .card-check-text {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.note-card .card-check-text.checked {
+  text-decoration: line-through;
+  color: var(--tertiary);
 }
 
 .note-card .card-chips {

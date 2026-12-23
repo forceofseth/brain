@@ -1,13 +1,5 @@
 import { For, Show } from 'solid-js';
-
-/** A content line is a checkbox item if it starts with "- [ ]" or "- [x]". */
-const CHECKBOX_RE = /^\s*[-*]\s+\[([ xX])\]\s*(.*)$/;
-
-interface ParsedLine {
-  checkbox: boolean;
-  checked: boolean;
-  text: string;
-}
+import { parseContentLines, type ContentLine } from '../format';
 
 interface Props {
   content: string;
@@ -23,13 +15,7 @@ interface Props {
  * A todo list is just a note with checkbox lines — no separate type.
  */
 export default function NoteContent(props: Props) {
-  const parsed = (): ParsedLine[] =>
-    props.content.split('\n').map((line) => {
-      const m = line.match(CHECKBOX_RE);
-      return m
-        ? { checkbox: true, checked: m[1].toLowerCase() === 'x', text: m[2] }
-        : { checkbox: false, checked: false, text: line };
-    });
+  const parsed = (): ContentLine[] => parseContentLines(props.content);
 
   return (
     <div class="detail-content">
