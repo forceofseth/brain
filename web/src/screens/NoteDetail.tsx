@@ -20,6 +20,7 @@ import {
   IconChevronLeft,
   IconTag,
   IconTrash,
+  IconUnarchive,
 } from '../components/Icons';
 import type { CategoryCount, Note } from '../types';
 
@@ -218,13 +219,22 @@ export default function NoteDetail() {
                 <Show
                   when={!n().archived_at}
                   fallback={
-                    <button
-                      class="icon-btn"
-                      onClick={() => setConfirmDelete(true)}
-                      aria-label="Delete permanently"
-                    >
-                      <IconTrash size={20} />
-                    </button>
+                    <>
+                      <button
+                        class="icon-btn"
+                        onClick={doUnarchive}
+                        aria-label="Unarchive"
+                      >
+                        <IconUnarchive size={20} />
+                      </button>
+                      <button
+                        class="icon-btn"
+                        onClick={() => setConfirmDelete(true)}
+                        aria-label="Delete permanently"
+                      >
+                        <IconTrash size={20} />
+                      </button>
+                    </>
                   }
                 >
                   <button class="icon-btn" onClick={doArchive} aria-label="Archive">
@@ -288,25 +298,22 @@ export default function NoteDetail() {
               </div>
             </Show>
 
-            <div class="detail-footer">
-              <Show when={n().archived_at}>
-                <button class="btn-primary" onClick={doUnarchive}>
-                  Unarchive
-                </button>
-              </Show>
-              <Show when={!n().archived_at && n().status === 'inbox'}>
-                <button class="btn-primary" onClick={moveToOverview}>
-                  Move to overview
-                </button>
-              </Show>
-              <Show
-                when={!n().archived_at && n().status !== 'inbox' && n().type === 'reminder'}
-              >
-                <button class="btn-primary" onClick={toggleDone}>
-                  {n().status === 'done' ? 'Mark as not done' : 'Mark as done'}
-                </button>
-              </Show>
-            </div>
+            <Show when={!n().archived_at}>
+              <div class="detail-footer">
+                <Show when={n().status === 'inbox'}>
+                  <button class="btn-primary" onClick={moveToOverview}>
+                    Move to overview
+                  </button>
+                </Show>
+                <Show
+                  when={n().status !== 'inbox' && n().type === 'reminder'}
+                >
+                  <button class="btn-primary" onClick={toggleDone}>
+                    {n().status === 'done' ? 'Mark as not done' : 'Mark as done'}
+                  </button>
+                </Show>
+              </div>
+            </Show>
           </>
         )}
       </Show>
