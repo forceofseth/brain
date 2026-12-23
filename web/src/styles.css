@@ -591,6 +591,40 @@ h1.screen-title {
   overflow-wrap: anywhere;
 }
 
+/* Ghost add-checkbox icon floating inside the text input (bottom-right) */
+.edit-box {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+
+.edit-box .detail-content-input,
+.create-content-input {
+  padding-bottom: 44px; /* keep text clear of the ghost icon */
+}
+
+.ghost-add-checkbox {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  width: 34px;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 10px;
+  background: var(--chip-light-bg);
+  color: var(--secondary);
+  cursor: pointer;
+}
+
+.ghost-add-checkbox:active {
+  background: var(--separator);
+  color: var(--text);
+}
+
 .detail-footer {
   margin-top: auto;
   padding: 16px 0 calc(16px + env(safe-area-inset-bottom));
@@ -834,6 +868,7 @@ h1.screen-title {
   display: flex;
   flex-direction: column;
   margin-bottom: 16px;
+  position: relative;
 }
 
 .create-title-input {

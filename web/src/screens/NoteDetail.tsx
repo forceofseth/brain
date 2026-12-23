@@ -278,13 +278,6 @@ export default function NoteDetail() {
                 </Show>
                 <Show when={editing()}>
                   <button
-                    class="icon-btn"
-                    onClick={addCheckboxLine}
-                    aria-label="Add checkbox item"
-                  >
-                    <IconChecklist size={20} />
-                  </button>
-                  <button
                     class="icon-btn dark"
                     onClick={saveEdit}
                     aria-label="Save"
@@ -313,11 +306,21 @@ export default function NoteDetail() {
                     onInput={(e) => setEditTitle(e.currentTarget.value)}
                     placeholder="Title"
                   />
-                  <textarea
-                    class="detail-content-input"
-                    value={editContent()}
-                    onInput={(e) => setEditContent(e.currentTarget.value)}
-                  />
+                  <div class="edit-box">
+                    <textarea
+                      class="detail-content-input"
+                      value={editContent()}
+                      onInput={(e) => setEditContent(e.currentTarget.value)}
+                    />
+                    <button
+                      type="button"
+                      class="ghost-add-checkbox"
+                      onClick={addCheckboxLine}
+                      aria-label="Add checkbox item"
+                    >
+                      <IconChecklist size={18} />
+                    </button>
+                  </div>
                 </>
               }
             >
