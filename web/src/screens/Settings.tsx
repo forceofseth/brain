@@ -1,5 +1,6 @@
 import { A, useNavigate } from '@solidjs/router';
 import { getToken, setToken } from '../api';
+import { formatBuildTime } from '../format';
 import { IconChevronRight } from '../components/Icons';
 
 export default function Settings() {
@@ -36,6 +37,14 @@ export default function Settings() {
       <div class="settings-row">
         <span class="label">Storage</span>
         <span>This browser only</span>
+      </div>
+      <div class="settings-row">
+        <span class="label">Version</span>
+        <span>{__APP_COMMIT__}</span>
+      </div>
+      <div class="settings-row">
+        <span class="label">Built</span>
+        <span>{formatBuildTime(__BUILD_TIME__)}</span>
       </div>
       <div style={{ 'margin-top': '28px' }}>
         <button class="btn-secondary" onClick={logout}>

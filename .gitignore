@@ -8,3 +8,6 @@ node_modules/
 dist/
 ansible/secrets.yml
 ansible/inventory.ini
+
+# Build stamp written by deploy before docker build (commit hash for Settings)
+web/.build-commit

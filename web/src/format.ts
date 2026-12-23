@@ -39,6 +39,11 @@ export function displayTitle(note: Note): string {
   return note.title.trim() || firstLine(note.content) || 'Untitled';
 }
 
+/** Format an ISO build timestamp for the Settings build stamp: "2026-12-23 13:05 UTC". */
+export function formatBuildTime(iso: string): string {
+  return `${iso.replace('T', ' ').slice(0, 16)} UTC`;
+}
+
 const MONTHS = [
   'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
   'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
