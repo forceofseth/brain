@@ -24,6 +24,8 @@ pub struct NoteWithCategories {
     #[serde(flatten)]
     pub note: Note,
     pub categories: Vec<String>,
+    /// True when the AI has pending category suggestions for this note.
+    pub has_pending_proposals: bool,
 }
 
 /// A category with its note count (GET /categories item).
@@ -114,4 +116,30 @@ pub struct CreateCategory {
 pub struct DeleteCategoryResult {
     pub name: String,
     pub affected_notes: i64,
+}
+
+/// A row of the ai_jobs queue (AI work backlog).
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct AiJob {
+    pub id: i64,
+    pub note_id: String,
+    #[sqlx(rename = "type")]
+    #[serde(rename = "type")]
+    pub job_type: String,
+    pub status: String,
+    pub attempts: i64,
+    pub error: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+/// An AI category suggestion for a note (pending until the user resolves it).
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct Proposal {
+    pub id: i64,
+    pub note_id: String,
+    pub category_name: String,
+    pub status: String,
+    pub created_at: String,
+    pub resolved_at: Option<String>,
 }

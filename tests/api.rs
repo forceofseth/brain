@@ -11,17 +11,46 @@ use tower::ServiceExt;
 
 const TOKEN: &str = "test-token";
 
-async fn test_app() -> (Router, tempfile::TempDir) {
+/// Mock AI provider for tests: returns a canned JSON response.
+struct MockProvider {
+    response: String,
+}
+
+#[async_trait::async_trait]
+impl brain::ai::AiProvider for MockProvider {
+    async fn generate_json(&self, _prompt: &str) -> Result<String, brain::ai::AiError> {
+        Ok(self.response.clone())
+    }
+}
+
+fn mock_provider(response: &str) -> Arc<dyn brain::ai::AiProvider> {
+    Arc::new(MockProvider {
+        response: response.to_string(),
+    })
+}
+
+/// Full test app: also returns the pool so tests can inspect ai_jobs/proposals.
+async fn test_app_full(
+    ai_response: &str,
+    ai_enabled: bool,
+) -> (Router, tempfile::TempDir, sqlx::SqlitePool) {
     let dir = tempfile::tempdir().unwrap();
     let db_path = dir.path().join("test.db");
     let pool = db::connect_and_init(db_path.to_str().unwrap())
         .await
         .unwrap();
     let state = AppState {
-        pool,
+        pool: pool.clone(),
         token: Arc::new(TOKEN.to_string()),
+        ai_provider: mock_provider(ai_response),
+        ai_enabled,
     };
-    (build_app(state), dir)
+    (build_app(state), dir, pool)
+}
+
+async fn test_app() -> (Router, tempfile::TempDir) {
+    let (app, dir, _pool) = test_app_full("{\"categories\": []}", false).await;
+    (app, dir)
 }
 
 async fn call(
@@ -142,14 +171,7 @@ async fn capture_list_get_patch_delete_roundtrip() {
     assert!(patched.get("category").is_none());
 
     // archive, then permanent delete (hard delete requires archived state)
-    let (status, _) = call(
-        &app,
-        "POST",
-        &format!("/notes/{id}/archive"),
-        None,
-        true,
-    )
-    .await;
+    let (status, _) = call(&app, "POST", &format!("/notes/{id}/archive"), None, true).await;
     assert_eq!(status, StatusCode::OK);
 
     // delete
@@ -181,14 +203,7 @@ async fn archive_flow_hides_and_restores() {
     assert_eq!(status, StatusCode::CONFLICT);
 
     // archive
-    let (status, archived) = call(
-        &app,
-        "POST",
-        &format!("/notes/{id}/archive"),
-        None,
-        true,
-    )
-    .await;
+    let (status, archived) = call(&app, "POST", &format!("/notes/{id}/archive"), None, true).await;
     assert_eq!(status, StatusCode::OK);
     assert!(archived["archived_at"].is_string());
 
@@ -221,14 +236,7 @@ async fn archive_flow_hides_and_restores() {
     assert_eq!(cats[0]["count"], json!(0));
 
     // unarchive restores everything
-    let (status, _) = call(
-        &app,
-        "POST",
-        &format!("/notes/{id}/unarchive"),
-        None,
-        true,
-    )
-    .await;
+    let (status, _) = call(&app, "POST", &format!("/notes/{id}/unarchive"), None, true).await;
     assert_eq!(status, StatusCode::OK);
     let (_, list) = call(&app, "GET", "/notes", None, true).await;
     assert_eq!(list.as_array().unwrap().len(), 1);
@@ -237,23 +245,9 @@ async fn archive_flow_hides_and_restores() {
     assert_eq!(cats[0]["count"], json!(1));
 
     // archiving is idempotent
-    let (status, _) = call(
-        &app,
-        "POST",
-        &format!("/notes/{id}/archive"),
-        None,
-        true,
-    )
-    .await;
+    let (status, _) = call(&app, "POST", &format!("/notes/{id}/archive"), None, true).await;
     assert_eq!(status, StatusCode::OK);
-    let (status, _) = call(
-        &app,
-        "POST",
-        &format!("/notes/{id}/archive"),
-        None,
-        true,
-    )
-    .await;
+    let (status, _) = call(&app, "POST", &format!("/notes/{id}/archive"), None, true).await;
     assert_eq!(status, StatusCode::OK);
 }
 
@@ -716,4 +710,225 @@ async fn category_management_create_and_delete() {
     // deleting again -> 404
     let (status, _) = call(&app, "DELETE", "/categories/Work", None, true).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+// --- AI categorization (slice 5) ------------------------------------------------
+
+async fn job_count(pool: &sqlx::SqlitePool, status: &str) -> i64 {
+    let (n,) = sqlx::query_as::<_, (i64,)>("SELECT COUNT(*) FROM ai_jobs WHERE status = ?")
+        .bind(status)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    n
+}
+
+#[tokio::test]
+async fn ai_enqueue_only_for_inbox_notes() {
+    let (app, _dir, pool) = test_app_full("{\"categories\": []}", true).await;
+
+    // inbox note → job enqueued
+    let (status, note) = call(
+        &app,
+        "POST",
+        "/notes",
+        Some(json!({"content": "hello"})),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(job_count(&pool, "pending").await, 1);
+
+    // duplicate create of same note impossible; reminder → no job
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/notes",
+        Some(json!({"content": "r", "type": "reminder", "due": "2026-01-01T10:00:00Z"})),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(job_count(&pool, "pending").await, 1);
+
+    // AI disabled → no job at all
+    let (app2, _dir2, pool2) = test_app_full("{\"categories\": []}", false).await;
+    let (status, _) = call(&app2, "POST", "/notes", Some(json!({"content": "x"})), true).await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(job_count(&pool2, "pending").await, 0);
+
+    let _ = note;
+}
+
+#[tokio::test]
+async fn ai_full_flow_propose_accept_reject() {
+    let (app, _dir, pool) =
+        test_app_full("{\"categories\": [\"Work\", \"Invented\", \"work\"]}", true).await;
+
+    // existing category to propose from
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/categories",
+        Some(json!({"name": "Work"})),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    // create inbox note → job pending
+    let (_, note) = call(
+        &app,
+        "POST",
+        "/notes",
+        Some(json!({"title": "Quarterly report", "content": "numbers for work"})),
+        true,
+    )
+    .await;
+    let nid = note["id"].as_str().unwrap().to_string();
+    assert_eq!(job_count(&pool, "pending").await, 1);
+
+    // run the worker's job manually with the mock provider
+    let now = chrono::Utc::now().to_rfc3339();
+    let job = brain::db::claim_next_job(&pool, &now)
+        .await
+        .unwrap()
+        .unwrap();
+    let provider = mock_provider("{\"categories\": [\"Work\", \"Invented\", \"work\"]}");
+    brain::ai::execute_job(&pool, provider.as_ref(), &job).await;
+    assert_eq!(job_count(&pool, "done").await, 1);
+
+    // proposals: "Work" kept (case-insensitive match, deduped), "Invented" dropped
+    let (_, proposals) = call(&app, "GET", &format!("/notes/{nid}/proposals"), None, true).await;
+    let arr = proposals.as_array().unwrap();
+    assert_eq!(arr.len(), 1);
+    assert_eq!(arr[0]["category_name"], "Work");
+    assert_eq!(arr[0]["status"], "pending");
+    let pid = arr[0]["id"].as_i64().unwrap();
+
+    // note response carries the pending flag
+    let (_, note_resp) = call(&app, "GET", &format!("/notes/{nid}"), None, true).await;
+    assert_eq!(note_resp["has_pending_proposals"], true);
+
+    // accept → category assigned, proposal accepted, flag cleared
+    let (status, accepted) = call(
+        &app,
+        "POST",
+        &format!("/proposals/{pid}/accept"),
+        None,
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(accepted["status"], "accepted");
+    let (_, note_after) = call(&app, "GET", &format!("/notes/{nid}"), None, true).await;
+    assert_eq!(note_after["categories"], json!(["Work"]));
+    assert_eq!(note_after["has_pending_proposals"], false);
+    // note stays in the inbox (accept ≠ filing)
+    assert_eq!(note_after["status"], "inbox");
+
+    // accepting again → 409
+    let (status, _) = call(
+        &app,
+        "POST",
+        &format!("/proposals/{pid}/accept"),
+        None,
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+}
+
+#[tokio::test]
+async fn ai_reject_and_reedit_rules() {
+    let (app, _dir, pool) = test_app_full("{\"categories\": [\"Work\"]}", true).await;
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/categories",
+        Some(json!({"name": "Work"})),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    let (_, note) = call(
+        &app,
+        "POST",
+        "/notes",
+        Some(json!({"content": "first version"})),
+        true,
+    )
+    .await;
+    let nid = note["id"].as_str().unwrap().to_string();
+
+    // run job → proposal pending
+    let now = chrono::Utc::now().to_rfc3339();
+    let job = brain::db::claim_next_job(&pool, &now)
+        .await
+        .unwrap()
+        .unwrap();
+    let provider = mock_provider("{\"categories\": [\"Work\"]}");
+    brain::ai::execute_job(&pool, provider.as_ref(), &job).await;
+    let (_, proposals) = call(&app, "GET", &format!("/notes/{nid}/proposals"), None, true).await;
+    let pid = proposals[0]["id"].as_i64().unwrap();
+
+    // reject → note untouched, proposal rejected (kept as training data)
+    let (status, rejected) = call(
+        &app,
+        "POST",
+        &format!("/proposals/{pid}/reject"),
+        None,
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(rejected["status"], "rejected");
+    let (_, note_after) = call(&app, "GET", &format!("/notes/{nid}"), None, true).await;
+    assert_eq!(note_after["categories"], json!([]));
+
+    // re-edit while in inbox → pending proposals cleared + fresh job enqueued
+    let (status, _) = call(
+        &app,
+        "PATCH",
+        &format!("/notes/{nid}"),
+        Some(json!({"content": "second version"})),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(job_count(&pool, "pending").await, 1);
+
+    // run the new job → new pending proposal
+    let now = chrono::Utc::now().to_rfc3339();
+    let job = brain::db::claim_next_job(&pool, &now)
+        .await
+        .unwrap()
+        .unwrap();
+    brain::ai::execute_job(&pool, provider.as_ref(), &job).await;
+    let (_, proposals2) = call(&app, "GET", &format!("/notes/{nid}/proposals"), None, true).await;
+    assert_eq!(proposals2.as_array().unwrap().len(), 2); // rejected (kept) + new pending
+    assert_eq!(proposals2[0]["status"], "pending"); // pending first
+
+    // move to overview → pending proposals dropped, no new job
+    let (status, _) = call(
+        &app,
+        "PATCH",
+        &format!("/notes/{nid}"),
+        Some(json!({"status": "overview"})),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, proposals3) = call(&app, "GET", &format!("/notes/{nid}/proposals"), None, true).await;
+    assert_eq!(
+        proposals3
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|p| p["status"] == "pending")
+            .count(),
+        0
+    );
+    assert_eq!(job_count(&pool, "pending").await, 0);
 }

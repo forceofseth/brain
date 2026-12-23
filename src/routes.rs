@@ -10,8 +10,8 @@ use crate::{
     db,
     models::{
         validate_status, validate_type, CategoryCount, CreateCategory, CreateNote,
-        DeleteCategoryResult, ListQuery, Note, NoteQuery, NoteWithCategories, SearchQuery,
-        UpdateNote,
+        DeleteCategoryResult, ListQuery, Note, NoteQuery, NoteWithCategories, Proposal,
+        SearchQuery, UpdateNote,
     },
     AppState,
 };
@@ -28,6 +28,33 @@ fn internal(e: sqlx::Error) -> ApiError {
 
 fn bad_request(msg: &str) -> ApiError {
     (StatusCode::BAD_REQUEST, msg.to_string())
+}
+
+/// Build the full note response: categories + pending-proposal flag.
+async fn with_categories(state: &AppState, note: Note) -> Result<NoteWithCategories, ApiError> {
+    let categories = db::categories_for(&state.pool, &note.id)
+        .await
+        .map_err(internal)?;
+    let has_pending_proposals = db::pending_proposals_count(&state.pool, &note.id)
+        .await
+        .map_err(internal)?
+        > 0;
+    Ok(NoteWithCategories {
+        note,
+        categories,
+        has_pending_proposals,
+    })
+}
+
+/// Enqueue AI categorization for a note (no-op when AI is disabled).
+/// Failures are logged, never propagated — capture must never break.
+async fn enqueue_ai(state: &AppState, note_id: &str, now: &str) {
+    if !state.ai_enabled {
+        return;
+    }
+    if let Err(e) = db::enqueue_categorize(&state.pool, note_id, now).await {
+        tracing::warn!("failed to enqueue AI job for {note_id}: {e}");
+    }
 }
 
 /// GET /health — public, no auth.
@@ -83,12 +110,14 @@ pub async fn create_note(
     db::set_categories(&state.pool, &id, &payload.categories)
         .await
         .map_err(internal)?;
-    let categories = db::categories_for(&state.pool, &id)
-        .await
-        .map_err(internal)?;
+    // AI categorization: inbox notes only (reminders never get jobs).
+    // Capture stays instant — the worker picks the job up asynchronously.
+    if payload.note_type == "note" {
+        enqueue_ai(&state, &id, &now).await;
+    }
     Ok((
         StatusCode::CREATED,
-        Json(NoteWithCategories { note, categories }),
+        Json(with_categories(&state, note).await?),
     ))
 }
 
@@ -152,10 +181,7 @@ pub async fn list_notes(
     // Personal scale: one categories query per note is fine (N+1 by design).
     let mut out = Vec::with_capacity(notes.len());
     for note in notes {
-        let categories = db::categories_for(&state.pool, &note.id)
-            .await
-            .map_err(internal)?;
-        out.push(NoteWithCategories { note, categories });
+        out.push(with_categories(&state, note).await?);
     }
     Ok(Json(out))
 }
@@ -175,10 +201,7 @@ pub async fn get_note(
     if note.archived_at.is_some() != want_archived {
         return Err((StatusCode::NOT_FOUND, "note not found".to_string()));
     }
-    let categories = db::categories_for(&state.pool, &id)
-        .await
-        .map_err(internal)?;
-    Ok(Json(NoteWithCategories { note, categories }))
+    Ok(Json(with_categories(&state, note).await?))
 }
 
 /// PATCH /notes/{id} — edit a note. Absent fields keep their values.
@@ -191,6 +214,9 @@ pub async fn update_note(
         .await
         .map_err(internal)?
         .ok_or((StatusCode::NOT_FOUND, "note not found".to_string()))?;
+
+    // Captured before the payload fields are moved by unwrap_or below.
+    let text_edited = payload.title.is_some() || payload.content.is_some();
 
     let title = payload.title.unwrap_or(existing.title);
     let content = payload.content.unwrap_or(existing.content);
@@ -236,10 +262,23 @@ pub async fn update_note(
             .await
             .map_err(internal)?;
     }
-    let categories = db::categories_for(&state.pool, &id)
-        .await
-        .map_err(internal)?;
-    Ok(Json(NoteWithCategories { note, categories }))
+    // AI trigger rules (notes only; reminders never get jobs):
+    if existing.note_type == "note" && note.archived_at.is_none() {
+        if note.status != "inbox" {
+            // Moved out of the inbox — filing help no longer applies.
+            db::delete_pending_proposals(&state.pool, &id)
+                .await
+                .map_err(internal)?;
+        } else if text_edited {
+            // Re-edited while still in the inbox: stale suggestions out,
+            // fresh job in (enqueue dedupes against an existing pending job).
+            db::delete_pending_proposals(&state.pool, &id)
+                .await
+                .map_err(internal)?;
+            enqueue_ai(&state, &id, &now).await;
+        }
+    }
+    Ok(Json(with_categories(&state, note).await?))
 }
 
 /// DELETE /notes/{id} — PERMANENT delete. Only allowed for archived notes
@@ -292,13 +331,7 @@ pub async fn archive_note(
         .ok_or((StatusCode::NOT_FOUND, "note not found".to_string()))?;
     if existing.archived_at.is_some() {
         // already archived — return as-is (idempotent)
-        let categories = db::categories_for(&state.pool, &id)
-            .await
-            .map_err(internal)?;
-        return Ok(Json(NoteWithCategories {
-            note: existing,
-            categories,
-        }));
+        return Ok(Json(with_categories(&state, existing).await?));
     }
     let now = Utc::now().to_rfc3339();
     let note = sqlx::query_as::<_, Note>(
@@ -310,10 +343,11 @@ pub async fn archive_note(
     .fetch_one(&state.pool)
     .await
     .map_err(internal)?;
-    let categories = db::categories_for(&state.pool, &id)
+    // Archived notes get no AI attention — drop any pending suggestions.
+    db::delete_pending_proposals(&state.pool, &id)
         .await
         .map_err(internal)?;
-    Ok(Json(NoteWithCategories { note, categories }))
+    Ok(Json(with_categories(&state, note).await?))
 }
 
 /// POST /notes/{id}/unarchive — restore an archived note to active
@@ -327,13 +361,7 @@ pub async fn unarchive_note(
         .map_err(internal)?
         .ok_or((StatusCode::NOT_FOUND, "note not found".to_string()))?;
     if existing.archived_at.is_none() {
-        let categories = db::categories_for(&state.pool, &id)
-            .await
-            .map_err(internal)?;
-        return Ok(Json(NoteWithCategories {
-            note: existing,
-            categories,
-        }));
+        return Ok(Json(with_categories(&state, existing).await?));
     }
     let now = Utc::now().to_rfc3339();
     let note = sqlx::query_as::<_, Note>(
@@ -344,10 +372,7 @@ pub async fn unarchive_note(
     .fetch_one(&state.pool)
     .await
     .map_err(internal)?;
-    let categories = db::categories_for(&state.pool, &id)
-        .await
-        .map_err(internal)?;
-    Ok(Json(NoteWithCategories { note, categories }))
+    Ok(Json(with_categories(&state, note).await?))
 }
 
 /// GET /categories — all categories with note counts.
@@ -411,14 +436,13 @@ pub async fn delete_category(
         .map_err(internal)?
         .ok_or((StatusCode::NOT_FOUND, "category not found".to_string()))?
         .0;
-    let affected_notes = sqlx::query_as::<_, (i64,)>(
-        "SELECT COUNT(*) FROM note_categories WHERE category_id = ?",
-    )
-    .bind(cat_id)
-    .fetch_one(&state.pool)
-    .await
-    .map_err(internal)?
-    .0;
+    let affected_notes =
+        sqlx::query_as::<_, (i64,)>("SELECT COUNT(*) FROM note_categories WHERE category_id = ?")
+            .bind(cat_id)
+            .fetch_one(&state.pool)
+            .await
+            .map_err(internal)?
+            .0;
     sqlx::query("DELETE FROM note_categories WHERE category_id = ?")
         .bind(cat_id)
         .execute(&state.pool)
@@ -446,10 +470,84 @@ pub async fn search(
         .map_err(internal)?;
     let mut out = Vec::with_capacity(notes.len());
     for note in notes {
-        let categories = db::categories_for(&state.pool, &note.id)
-            .await
-            .map_err(internal)?;
-        out.push(NoteWithCategories { note, categories });
+        out.push(with_categories(&state, note).await?);
     }
     Ok(Json(out))
+}
+
+// --- AI category proposals (slice 5) ------------------------------------------
+
+/// GET /notes/{id}/proposals — the AI's category suggestions for a note.
+pub async fn list_note_proposals(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<Vec<Proposal>>, ApiError> {
+    db::find_note(&state.pool, &id)
+        .await
+        .map_err(internal)?
+        .ok_or((StatusCode::NOT_FOUND, "note not found".to_string()))?;
+    Ok(Json(
+        db::list_proposals(&state.pool, &id)
+            .await
+            .map_err(internal)?,
+    ))
+}
+
+/// POST /proposals/{id}/accept — assign the suggested category to the note
+/// and mark the proposal accepted. The note stays where it is (inbox);
+/// accepting a category is not the same as filing the note away.
+pub async fn accept_proposal(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> Result<Json<Proposal>, ApiError> {
+    let proposal = db::get_proposal(&state.pool, id)
+        .await
+        .map_err(internal)?
+        .ok_or((StatusCode::NOT_FOUND, "proposal not found".to_string()))?;
+    if proposal.status != "pending" {
+        return Err((
+            StatusCode::CONFLICT,
+            "proposal already resolved".to_string(),
+        ));
+    }
+    let mut categories = db::categories_for(&state.pool, &proposal.note_id)
+        .await
+        .map_err(internal)?;
+    if !categories
+        .iter()
+        .any(|c| c.eq_ignore_ascii_case(&proposal.category_name))
+    {
+        categories.push(proposal.category_name.clone());
+        db::set_categories(&state.pool, &proposal.note_id, &categories)
+            .await
+            .map_err(internal)?;
+    }
+    let now = Utc::now().to_rfc3339();
+    let updated = db::resolve_proposal(&state.pool, id, "accepted", &now)
+        .await
+        .map_err(internal)?
+        .ok_or((
+            StatusCode::CONFLICT,
+            "proposal already resolved".to_string(),
+        ))?;
+    Ok(Json(updated))
+}
+
+/// POST /proposals/{id}/reject — dismiss the suggestion; the note is untouched.
+/// The rejected row is kept (it is training data for a future fine-tuned model).
+pub async fn reject_proposal(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> Result<Json<Proposal>, ApiError> {
+    let now = Utc::now().to_rfc3339();
+    let updated = db::resolve_proposal(&state.pool, id, "rejected", &now)
+        .await
+        .map_err(internal)?
+        .ok_or_else(|| {
+            (
+                StatusCode::CONFLICT,
+                "proposal not found or already resolved".to_string(),
+            )
+        })?;
+    Ok(Json(updated))
 }

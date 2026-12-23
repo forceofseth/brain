@@ -1,7 +1,7 @@
 use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::SqlitePool;
 
-use crate::models::Note;
+use crate::models::{AiJob, Note, Proposal};
 
 /// Open (creating if needed) the SQLite database and initialize the schema.
 pub async fn connect_and_init(path: &str) -> Result<SqlitePool, sqlx::Error> {
@@ -82,6 +82,42 @@ pub async fn init(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     ] {
         sqlx::query(trigger).execute(pool).await?;
     }
+
+    // --- AI: job queue + category proposals (slice 5) --------------------------
+    sqlx::query(
+        r#"CREATE TABLE IF NOT EXISTS ai_jobs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            note_id TEXT NOT NULL,
+            type TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending',
+            attempts INTEGER NOT NULL DEFAULT 0,
+            error TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )"#,
+    )
+    .execute(pool)
+    .await?;
+    sqlx::query("CREATE INDEX IF NOT EXISTS ai_jobs_status ON ai_jobs (status, id)")
+        .execute(pool)
+        .await?;
+    sqlx::query(
+        r#"CREATE TABLE IF NOT EXISTS category_proposals (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            note_id TEXT NOT NULL,
+            category_name TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending',
+            created_at TEXT NOT NULL,
+            resolved_at TEXT
+        )"#,
+    )
+    .execute(pool)
+    .await?;
+    sqlx::query(
+        "CREATE INDEX IF NOT EXISTS category_proposals_note ON category_proposals (note_id, status)",
+    )
+    .execute(pool)
+    .await?;
     Ok(())
 }
 
@@ -175,16 +211,175 @@ pub async fn search_notes(
     } else {
         "n.archived_at IS NULL"
     };
-    sqlx::query_as::<_, Note>(
-        &format!(
-            "SELECT n.* FROM notes n
+    sqlx::query_as::<_, Note>(&format!(
+        "SELECT n.* FROM notes n
              JOIN notes_fts ON notes_fts.rowid = n.rowid
              WHERE notes_fts MATCH ? AND {archive_filter}
              ORDER BY bm25(notes_fts)
              LIMIT 50"
-        ),
-    )
+    ))
     .bind(match_query)
     .fetch_all(pool)
     .await
+}
+
+// --- AI job queue + proposals (slice 5) ---------------------------------------
+
+/// Enqueue a categorize job for a note, unless one is already pending/running.
+pub async fn enqueue_categorize(
+    pool: &SqlitePool,
+    note_id: &str,
+    now: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO ai_jobs (note_id, type, status, created_at, updated_at)
+         SELECT ?, 'categorize', 'pending', ?, ?
+         WHERE NOT EXISTS (
+             SELECT 1 FROM ai_jobs
+             WHERE note_id = ? AND type = 'categorize' AND status IN ('pending', 'running')
+         )",
+    )
+    .bind(note_id)
+    .bind(now)
+    .bind(now)
+    .bind(note_id)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Claim the oldest pending job: mark it running and return it.
+/// Single worker by design, so SELECT-then-UPDATE is race-free.
+pub async fn claim_next_job(pool: &SqlitePool, now: &str) -> Result<Option<AiJob>, sqlx::Error> {
+    let job = sqlx::query_as::<_, AiJob>(
+        "SELECT * FROM ai_jobs WHERE status = 'pending' ORDER BY id LIMIT 1",
+    )
+    .fetch_optional(pool)
+    .await?;
+    match job {
+        Some(j) => {
+            sqlx::query(
+                "UPDATE ai_jobs SET status = 'running', attempts = attempts + 1, updated_at = ? WHERE id = ?",
+            )
+            .bind(now)
+            .bind(j.id)
+            .execute(pool)
+            .await?;
+            Ok(Some(AiJob {
+                status: "running".into(),
+                attempts: j.attempts + 1,
+                updated_at: now.to_string(),
+                ..j
+            }))
+        }
+        None => Ok(None),
+    }
+}
+
+/// Mark a job done, failed (terminal), or back to pending for retry.
+pub async fn finish_job(
+    pool: &SqlitePool,
+    id: i64,
+    status: &str,
+    error: Option<&str>,
+    now: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE ai_jobs SET status = ?, error = ?, updated_at = ? WHERE id = ?")
+        .bind(status)
+        .bind(error)
+        .bind(now)
+        .bind(id)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// Insert pending category proposals (skips names already proposed pending).
+pub async fn insert_proposals(
+    pool: &SqlitePool,
+    note_id: &str,
+    names: &[String],
+    now: &str,
+) -> Result<(), sqlx::Error> {
+    for name in names {
+        sqlx::query(
+            "INSERT INTO category_proposals (note_id, category_name, status, created_at)
+             SELECT ?, ?, 'pending', ?
+             WHERE NOT EXISTS (
+                 SELECT 1 FROM category_proposals
+                 WHERE note_id = ? AND category_name = ? AND status = 'pending'
+             )",
+        )
+        .bind(note_id)
+        .bind(name)
+        .bind(now)
+        .bind(note_id)
+        .bind(name)
+        .execute(pool)
+        .await?;
+    }
+    Ok(())
+}
+
+/// All proposals of a note, pending first, newest first within each group.
+pub async fn list_proposals(
+    pool: &SqlitePool,
+    note_id: &str,
+) -> Result<Vec<Proposal>, sqlx::Error> {
+    sqlx::query_as::<_, Proposal>(
+        "SELECT * FROM category_proposals WHERE note_id = ?
+         ORDER BY (status = 'pending') DESC, created_at DESC",
+    )
+    .bind(note_id)
+    .fetch_all(pool)
+    .await
+}
+
+/// Count of pending proposals for a note (powers has_pending_proposals).
+pub async fn pending_proposals_count(pool: &SqlitePool, note_id: &str) -> Result<i64, sqlx::Error> {
+    let (count,) = sqlx::query_as::<_, (i64,)>(
+        "SELECT COUNT(*) FROM category_proposals WHERE note_id = ? AND status = 'pending'",
+    )
+    .bind(note_id)
+    .fetch_one(pool)
+    .await?;
+    Ok(count)
+}
+
+/// Delete all pending proposals of a note (re-edit / moved out of inbox / archived).
+pub async fn delete_pending_proposals(pool: &SqlitePool, note_id: &str) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM category_proposals WHERE note_id = ? AND status = 'pending'")
+        .bind(note_id)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// Load one proposal by id.
+pub async fn get_proposal(pool: &SqlitePool, id: i64) -> Result<Option<Proposal>, sqlx::Error> {
+    sqlx::query_as::<_, Proposal>("SELECT * FROM category_proposals WHERE id = ?")
+        .bind(id)
+        .fetch_optional(pool)
+        .await
+}
+
+/// Resolve a pending proposal (accept/reject). Returns the updated row,
+/// or None if the proposal doesn't exist or was already resolved.
+pub async fn resolve_proposal(
+    pool: &SqlitePool,
+    id: i64,
+    status: &str,
+    now: &str,
+) -> Result<Option<Proposal>, sqlx::Error> {
+    let updated = sqlx::query_as::<_, Proposal>(
+        "UPDATE category_proposals SET status = ?, resolved_at = ?
+         WHERE id = ? AND status = 'pending'
+         RETURNING *",
+    )
+    .bind(status)
+    .bind(now)
+    .bind(id)
+    .fetch_optional(pool)
+    .await?;
+    Ok(updated)
 }

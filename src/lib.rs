@@ -4,6 +4,7 @@
 //! Slice 3: serves the SolidJS PWA (web/dist) when STATIC_DIR is set.
 //! See docs/second-brain-spec.md for the full project specification.
 
+pub mod ai;
 pub mod auth;
 pub mod db;
 pub mod models;
@@ -21,6 +22,8 @@ use tower_http::services::{ServeDir, ServeFile};
 pub struct AppState {
     pub pool: sqlx::SqlitePool,
     pub token: std::sync::Arc<String>,
+    pub ai_provider: std::sync::Arc<dyn ai::AiProvider>,
+    pub ai_enabled: bool,
 }
 
 /// Build the HTTP app: public /health, token-protected API routes,
@@ -42,6 +45,9 @@ pub fn build_app(state: AppState) -> Router {
         .route("/search", get(routes::search))
         .route("/notes/{id}/archive", post(routes::archive_note))
         .route("/notes/{id}/unarchive", post(routes::unarchive_note))
+        .route("/notes/{id}/proposals", get(routes::list_note_proposals))
+        .route("/proposals/{id}/accept", post(routes::accept_proposal))
+        .route("/proposals/{id}/reject", post(routes::reject_proposal))
         .layer(middleware::from_fn_with_state(
             state.clone(),
             auth::require_token,
