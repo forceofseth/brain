@@ -270,9 +270,11 @@ export default function NoteDetail() {
                     <IconArchive size={20} />
                   </button>
                 </Show>
-                <button class="icon-btn" onClick={openCategories} aria-label="Categories">
-                  <IconTag size={20} />
-                </button>
+                <Show when={n().type !== 'reminder'}>
+                  <button class="icon-btn" onClick={openCategories} aria-label="Categories">
+                    <IconTag size={20} />
+                  </button>
+                </Show>
                 <Show when={editing()}>
                   <button
                     class="icon-btn dark"

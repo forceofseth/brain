@@ -166,7 +166,9 @@ export default function Create() {
           </div>
           <h1>{kind() === 'reminder' ? 'Reminder saved' : 'Note saved'}</h1>
           <p>
-            “{savedTitle()}” is in your inbox, ready to sort.
+            {kind() === 'reminder'
+              ? `“${savedTitle()}” is in your reminders.`
+              : `“${savedTitle()}” is in your inbox, ready to sort.`}
           </p>
         </div>
         <div class="confirm-actions">
@@ -175,9 +177,9 @@ export default function Create() {
           </button>
           <button
             class="btn-secondary"
-            onClick={() => navigate('/inbox')}
+            onClick={() => navigate(kind() === 'reminder' ? '/overview' : '/inbox')}
           >
-            Go to inbox
+            {kind() === 'reminder' ? 'Go to reminders' : 'Go to inbox'}
           </button>
         </div>
       </Show>

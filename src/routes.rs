@@ -34,7 +34,8 @@ pub async fn health() -> &'static str {
     "ok"
 }
 
-/// POST /notes — capture a note or reminder into the inbox.
+/// POST /notes — capture a note into the inbox, or a reminder straight to
+/// the overview (reminders bypass the inbox; they are what + when + done).
 pub async fn create_note(
     State(state): State<AppState>,
     Json(payload): Json<CreateNote>,
@@ -48,19 +49,28 @@ pub async fn create_note(
     if payload.note_type == "reminder" && payload.due.is_none() {
         return Err(bad_request("reminders require a 'due' datetime"));
     }
+    if payload.note_type == "reminder" && !payload.categories.is_empty() {
+        return Err(bad_request("reminders cannot have categories"));
+    }
 
     let id = Uuid::new_v4().to_string();
     let now = Utc::now().to_rfc3339();
+    let status = if payload.note_type == "reminder" {
+        "overview"
+    } else {
+        "inbox"
+    };
     let note = sqlx::query_as::<_, Note>(
         r#"INSERT INTO notes
            (id, title, content, source, status, note_type, due, created_at, updated_at)
-           VALUES (?, ?, ?, ?, 'inbox', ?, ?, ?, ?)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
            RETURNING *"#,
     )
     .bind(&id)
     .bind(payload.title.trim())
     .bind(&payload.content)
     .bind(&payload.source)
+    .bind(status)
     .bind(&payload.note_type)
     .bind(&payload.due)
     .bind(&now)
@@ -189,6 +199,17 @@ pub async fn update_note(
     let status = payload.status.unwrap_or(existing.status);
     if !validate_status(&status) {
         return Err(bad_request("status must be 'inbox', 'overview' or 'done'"));
+    }
+    // Reminders never enter the inbox and never carry categories.
+    if existing.note_type == "reminder" {
+        if status == "inbox" {
+            return Err(bad_request("reminders cannot be in the inbox"));
+        }
+        if let Some(cats) = &payload.categories {
+            if !cats.is_empty() {
+                return Err(bad_request("reminders cannot have categories"));
+            }
+        }
     }
     let due = payload.due.or(existing.due);
     let now = Utc::now().to_rfc3339();

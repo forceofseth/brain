@@ -343,6 +343,78 @@ async fn reminder_requires_due() {
     assert_eq!(status, StatusCode::CREATED);
     assert_eq!(created["type"], "reminder");
     assert_eq!(created["due"], "2026-01-16T15:00:00Z");
+    // reminders bypass the inbox: they land directly in the overview
+    assert_eq!(created["status"], "overview");
+}
+
+#[tokio::test]
+async fn reminders_reject_inbox_and_categories() {
+    let (app, _dir) = test_app().await;
+
+    // categories on capture are rejected for reminders
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/notes",
+        Some(json!({
+            "content": "call Sarah",
+            "type": "reminder",
+            "due": "2026-01-16T15:00:00Z",
+            "categories": ["people"]
+        })),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    let (status, created) = call(
+        &app,
+        "POST",
+        "/notes",
+        Some(json!({
+            "content": "call Sarah",
+            "type": "reminder",
+            "due": "2026-01-16T15:00:00Z"
+        })),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let id = created["id"].as_str().unwrap();
+
+    // PATCH to inbox is rejected
+    let (status, _) = call(
+        &app,
+        "PATCH",
+        &format!("/notes/{id}"),
+        Some(json!({"status": "inbox"})),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // PATCH categories are rejected
+    let (status, _) = call(
+        &app,
+        "PATCH",
+        &format!("/notes/{id}"),
+        Some(json!({"categories": ["people"]})),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // but marking done works
+    let (status, updated) = call(
+        &app,
+        "PATCH",
+        &format!("/notes/{id}"),
+        Some(json!({"status": "done"})),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(updated["status"], "done");
 }
 
 #[tokio::test]
