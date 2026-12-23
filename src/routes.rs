@@ -9,8 +9,9 @@ use uuid::Uuid;
 use crate::{
     db,
     models::{
-        validate_status, validate_type, CategoryCount, CreateNote, ListQuery, Note,
-        NoteQuery, NoteWithCategories, SearchQuery, UpdateNote,
+        validate_status, validate_type, CategoryCount, CreateCategory, CreateNote,
+        DeleteCategoryResult, ListQuery, Note, NoteQuery, NoteWithCategories, SearchQuery,
+        UpdateNote,
     },
     AppState,
 };
@@ -359,6 +360,79 @@ pub async fn list_categories(
             .map(|(name, count)| CategoryCount { name, count })
             .collect(),
     ))
+}
+
+/// POST /categories — create a category (idempotent; management UI).
+/// Categories normally come into existence via note assignment; this
+/// endpoint allows creating one explicitly from the settings screen.
+pub async fn create_category(
+    State(state): State<AppState>,
+    Json(payload): Json<CreateCategory>,
+) -> Result<(StatusCode, Json<CategoryCount>), ApiError> {
+    let name = payload.name.trim();
+    if name.is_empty() {
+        return Err(bad_request("category name must not be empty"));
+    }
+    if name.chars().count() > 60 {
+        return Err(bad_request("category name too long (max 60 characters)"));
+    }
+    sqlx::query("INSERT INTO categories (name) VALUES (?) ON CONFLICT DO NOTHING")
+        .bind(name)
+        .execute(&state.pool)
+        .await
+        .map_err(internal)?;
+    let count = db::list_categories(&state.pool)
+        .await
+        .map_err(internal)?
+        .into_iter()
+        .find(|(n, _)| n == name)
+        .map(|(_, c)| c)
+        .unwrap_or(0);
+    Ok((
+        StatusCode::CREATED,
+        Json(CategoryCount {
+            name: name.to_string(),
+            count,
+        }),
+    ))
+}
+
+/// DELETE /categories/{name} — delete a category and remove it from every
+/// note that had it (the notes themselves are kept). Returns how many notes
+/// were affected so the UI can warn before the user confirms.
+pub async fn delete_category(
+    State(state): State<AppState>,
+    Path(name): Path<String>,
+) -> Result<Json<DeleteCategoryResult>, ApiError> {
+    let cat_id = sqlx::query_as::<_, (i64,)>("SELECT id FROM categories WHERE name = ?")
+        .bind(&name)
+        .fetch_optional(&state.pool)
+        .await
+        .map_err(internal)?
+        .ok_or((StatusCode::NOT_FOUND, "category not found".to_string()))?
+        .0;
+    let affected_notes = sqlx::query_as::<_, (i64,)>(
+        "SELECT COUNT(*) FROM note_categories WHERE category_id = ?",
+    )
+    .bind(cat_id)
+    .fetch_one(&state.pool)
+    .await
+    .map_err(internal)?
+    .0;
+    sqlx::query("DELETE FROM note_categories WHERE category_id = ?")
+        .bind(cat_id)
+        .execute(&state.pool)
+        .await
+        .map_err(internal)?;
+    sqlx::query("DELETE FROM categories WHERE id = ?")
+        .bind(cat_id)
+        .execute(&state.pool)
+        .await
+        .map_err(internal)?;
+    Ok(Json(DeleteCategoryResult {
+        name,
+        affected_notes,
+    }))
 }
 
 /// GET /search?q= — full-text search over title + content (FTS5).

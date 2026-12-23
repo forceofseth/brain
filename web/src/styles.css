@@ -251,6 +251,10 @@ h1.screen-title {
   border-radius: 999px;
   font-size: 14px;
   font-weight: 500;
+  line-height: 1.2;
+  background: var(--chip-light-bg);
+  color: var(--text);
+  border: 1.5px solid transparent;
   max-width: 100%; /* a single long name must never stretch the page */
 }
 
@@ -261,11 +265,6 @@ h1.screen-title {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-  line-height: 1.2;
-  background: var(--chip-light-bg);
-  color: var(--text);
-  border: 1.5px solid transparent;
 }
 
 .chip.dark {

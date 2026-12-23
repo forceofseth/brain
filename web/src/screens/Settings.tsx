@@ -19,6 +19,12 @@ export default function Settings() {
           <IconChevronRight size={20} />
         </span>
       </A>
+      <A href="/settings/categories" class="settings-row" style={{ cursor: 'pointer' }}>
+        <span>Categories</span>
+        <span style={{ display: 'flex', color: 'var(--tertiary)' }}>
+          <IconChevronRight size={20} />
+        </span>
+      </A>
       <div class="settings-row">
         <span class="label">App</span>
         <span>Brain</span>

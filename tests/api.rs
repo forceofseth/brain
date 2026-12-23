@@ -642,3 +642,78 @@ async fn category_filter_matches_any() {
         .collect();
     assert!(contents.contains(&"a") && contents.contains(&"c"));
 }
+
+#[tokio::test]
+async fn category_management_create_and_delete() {
+    let (app, _dir) = test_app().await;
+
+    // create (idempotent)
+    let (status, created) = call(
+        &app,
+        "POST",
+        "/categories",
+        Some(json!({"name": "Work"})),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(created["name"], "Work");
+    assert_eq!(created["count"], 0);
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/categories",
+        Some(json!({"name": "Work"})),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    // empty / too-long names rejected
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/categories",
+        Some(json!({"name": "   "})),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/categories",
+        Some(json!({"name": "x".repeat(61)})),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // assign to a note -> count becomes 1
+    let (_, note) = call(
+        &app,
+        "POST",
+        "/notes",
+        Some(json!({"content": "x", "categories": ["Work"]})),
+        true,
+    )
+    .await;
+    let nid = note["id"].as_str().unwrap().to_string();
+    let (_, list) = call(&app, "GET", "/categories", None, true).await;
+    assert_eq!(list[0]["name"], "Work");
+    assert_eq!(list[0]["count"], 1);
+
+    // delete -> reports affected notes, note loses the category
+    let (status, deleted) = call(&app, "DELETE", "/categories/Work", None, true).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(deleted["name"], "Work");
+    assert_eq!(deleted["affected_notes"], 1);
+    let (_, note_after) = call(&app, "GET", &format!("/notes/{nid}"), None, true).await;
+    assert_eq!(note_after["categories"], json!([]));
+    let (_, list2) = call(&app, "GET", "/categories", None, true).await;
+    assert_eq!(list2, json!([]));
+
+    // deleting again -> 404
+    let (status, _) = call(&app, "DELETE", "/categories/Work", None, true).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}

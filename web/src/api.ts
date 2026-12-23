@@ -90,6 +90,16 @@ export const api = {
     request<Note>(`/notes/${id}/unarchive`, { method: 'POST' }),
   listCategories: (): Promise<CategoryCount[]> =>
     request<CategoryCount[]>('/categories'),
+  createCategory: (name: string): Promise<CategoryCount> =>
+    request<CategoryCount>('/categories', {
+      method: 'POST',
+      body: JSON.stringify({ name }),
+    }),
+  deleteCategory: (name: string): Promise<{ name: string; affected_notes: number }> =>
+    request<{ name: string; affected_notes: number }>(
+      `/categories/${encodeURIComponent(name)}`,
+      { method: 'DELETE' },
+    ),
   search: (q: string, archived = false): Promise<Note[]> =>
     request<Note[]>(
       `/search?q=${encodeURIComponent(q)}${archived ? '&archived=true' : ''}`,

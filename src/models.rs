@@ -102,3 +102,16 @@ pub fn validate_status(s: &str) -> bool {
 pub fn validate_type(s: &str) -> bool {
     matches!(s, "note" | "reminder")
 }
+
+/// POST /categories payload (category management UI).
+#[derive(Debug, Deserialize)]
+pub struct CreateCategory {
+    pub name: String,
+}
+
+/// DELETE /categories/{name} response: how many notes lost the category.
+#[derive(Debug, Serialize)]
+pub struct DeleteCategoryResult {
+    pub name: String,
+    pub affected_notes: i64,
+}

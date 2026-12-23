@@ -8,6 +8,7 @@ import NoteDetail from './screens/NoteDetail';
 import Overview from './screens/Overview';
 import Create from './screens/Create';
 import Settings from './screens/Settings';
+import CategoriesSettings from './screens/CategoriesSettings';
 import Archive from './screens/Archive';
 import './styles.css';
 
@@ -29,6 +30,7 @@ render(
         <Route path="/overview/:id" component={NoteDetail} />
         <Route path="/create" component={Create} />
         <Route path="/settings" component={Settings} />
+        <Route path="/settings/categories" component={CategoriesSettings} />
         <Route path="/archive" component={Archive} />
         <Route path="/archive/:id" component={NoteDetail} />
         <Route path="*" component={() => <Navigate href="/inbox" />} />

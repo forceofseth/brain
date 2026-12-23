@@ -11,7 +11,7 @@ pub mod routes;
 
 use axum::{
     middleware,
-    routing::{get, post},
+    routing::{delete, get, post},
     Router,
 };
 use tower_http::services::{ServeDir, ServeFile};
@@ -34,7 +34,11 @@ pub fn build_app(state: AppState) -> Router {
                 .patch(routes::update_note)
                 .delete(routes::delete_note),
         )
-        .route("/categories", get(routes::list_categories))
+        .route(
+            "/categories",
+            get(routes::list_categories).post(routes::create_category),
+        )
+        .route("/categories/{name}", delete(routes::delete_category))
         .route("/search", get(routes::search))
         .route("/notes/{id}/archive", post(routes::archive_note))
         .route("/notes/{id}/unarchive", post(routes::unarchive_note))
