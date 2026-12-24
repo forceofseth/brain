@@ -112,5 +112,6 @@ sheets, create flow, installable with offline shell), AI categorization
 delivery via **Web Push** (in-app scheduler, exactly-once firing, deep links
 into the app) plus the **daily inbox nudge** (spec 4.6, configurable evening
 time). **Web Push is the sole delivery channel**, verified on an iPhone Home
-Screen PWA: notification taps open the reminder directly in the app. Next:
+Screen PWA: notification taps open the reminder directly in the app.
+Post-cleanup delivery, tap behavior, and secret cleanup are confirmed. Next:
 go-live migrations. See the spec for the full phase plan.
