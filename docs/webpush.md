@@ -49,9 +49,11 @@ inbox") and a tap link to the inbox. Configurable via vault vars
 
 Web Push is the only active delivery path. An iPhone Home Screen PWA
 subscription received a live test reminder, and tapping it opened that
-reminder directly in the standalone app. The production scheduler and a
-post-cleanup test must both confirm Web Push delivery before this cleanup is
-considered complete.
+reminder directly in the standalone app. After the channel cleanup, the
+production scheduler started with `webpush=true, nudge=true` and zero
+warnings; authenticated database access succeeded with the existing schema,
+and a fresh test set `push_notified_at` while the old marker stayed NULL.
+Post-cleanup phone receipt and tap behavior are being confirmed.
 
 ## iOS limitations (researched 2026-12)
 
