@@ -1,5 +1,10 @@
 # ntfy reminder delivery — setup (hosted ntfy.sh)
 
+> **Status (2026-12-24): optional channel, currently disabled in production.**
+> Production uses `DELIVERY_CHANNEL=webpush` after iPhone PWA verification.
+> This setup applies only if ntfy is re-enabled with `ntfy` or `both`; the
+> implementation and configuration remain intact pending a removal decision.
+
 How it works (spec 4.5): brain's in-app scheduler publishes each due reminder
 exactly once to a ntfy topic; the ntfy iOS/Android app shows a notification;
 tapping it opens the note in the web UI, where the Done button lives. Editing
@@ -64,4 +69,5 @@ brain code changes needed**. Ask for it when you want it.
 ## Ops
 
 - Hosted = no new VPS services, nothing extra to back up.
-- Disable anytime: empty `ntfy_topic` in the vault and redeploy.
+- Disable anytime: use `DELIVERY_CHANNEL=webpush` (the current production
+  setting), or empty `ntfy_topic` in the vault, then redeploy.

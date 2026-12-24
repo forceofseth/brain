@@ -110,7 +110,10 @@ Slices 1–5 + notifications: capture API + **PWA** (inbox, overview with
 search & category filters, note/reminder detail with categories and date
 sheets, create flow, installable with offline shell), AI categorization
 (slice 5, Ollama) with propose-and-confirm, AI note rewrite, and reminder
-delivery via **ntfy and/or Web Push** (in-app scheduler, per-channel
-exactly-once firing, deep links into the app) plus the **daily inbox nudge**
-(spec 4.6, configurable evening time). Next: ntfy Done action button,
-go-live migrations. See the spec for the full phase plan.
+delivery via **Web Push** (in-app scheduler, exactly-once firing, deep links
+into the app) plus the **daily inbox nudge** (spec 4.6, configurable evening
+time). Production is **web push only**, verified on an iPhone Home Screen
+PWA: notification taps open the reminder directly in the app. **ntfy remains
+implemented but disabled** pending a separate removal decision. Next:
+go-live migrations; the ntfy Done action button is parked. See the spec for
+the full phase plan.

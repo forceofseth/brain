@@ -40,7 +40,7 @@
     #   ntfy_token: "tk_..."               # only with a paid ntfy.sh plan (access token)
     #   ntfy_url: "https://ntfy.sh"        # override only for a different/self-hosted server
     #   ntfy_poll_secs: 30
-    #   delivery_channel: "both"        # ntfy | webpush | both (web push: docs/webpush.md)
+    #   delivery_channel: "webpush"     # ntfy | webpush | both; default webpush (docs/webpush.md)
     #   nudge_time: "20:00"             # daily inbox nudge, local time…
     #   nudge_tz: "Europe/Zurich"       # …in this IANA timezone
 

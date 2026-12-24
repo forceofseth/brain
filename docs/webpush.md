@@ -1,8 +1,9 @@
 # Web push delivery + daily nudge (spec 4.5/4.6)
 
 Brain delivers reminders and the daily inbox nudge through configurable
-channels (`DELIVERY_CHANNEL`): `ntfy` (see [ntfy.md](ntfy.md)), `webpush`,
-or `both` (default). Web push needs no third party: the browser subscribes
+channels (`DELIVERY_CHANNEL`): `ntfy` (see [ntfy.md](ntfy.md)), `webpush`
+(deployment default and current production setting), or `both`. Web push
+needs no third party: the browser subscribes
 directly to Brain's server, payloads are end-to-end encrypted (RFC 8291),
 and VAPID keys are auto-generated on first run.
 
@@ -51,11 +52,19 @@ inbox") and a tap link to the inbox. Configurable via vault vars
 ## Switching channels
 
 `DELIVERY_CHANNEL` (vault var `delivery_channel`): `ntfy`, `webpush`,
-`both`. Recommended rollout: deploy with `both`, subscribe the phone,
-confirm web push buzzes, then set `delivery_channel: "webpush"` in
-`ansible/secrets.yml` and re-run the playbook (ntfy stays implemented and
-can be re-enabled anytime). Note Safari and the standalone PWA have
-separate logins — subscribe in the context you actually use.
+`both`; the deployment template defaults to `webpush`.
+
+**Production rollout completed 2026-12-24:** the side-by-side (`both`) phase
+was verified on an iPhone Home Screen PWA, including a notification tap that
+opened the reminder directly in the app. Production was then switched to
+`webpush`; the scheduler logged `ntfy=false, webpush=true`, and the final
+test set `push_notified_at` while leaving the ntfy flag unset. ntfy remains
+implemented but disabled and can be re-enabled with `delivery_channel:
+"ntfy"` or `"both"` in `ansible/secrets.yml` followed by a playbook run.
+Removing it is a separate, explicit decision.
+
+Note Safari and the standalone PWA have separate logins — subscribe in the
+context you actually use.
 
 ## iOS limitations (researched 2026-12)
 
