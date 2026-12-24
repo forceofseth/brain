@@ -61,5 +61,5 @@ see the rebuild runbook in the spec (section 10).
 
 - SolidJS frontend (slice 3) — the API is fully usable via curl/Shortcut already
 - AI categorization via Ollama (slice 5)
-- Reminder delivery via ntfy cron (phase 2)
+- Reminder delivery via Web Push (implemented)
 - Search/FTS5 (slice 3)

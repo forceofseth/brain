@@ -1,11 +1,9 @@
-# Web push delivery + daily nudge (spec 4.5/4.6)
 
-Brain delivers reminders and the daily inbox nudge through configurable
-channels (`DELIVERY_CHANNEL`): `ntfy` (see [ntfy.md](ntfy.md)), `webpush`
-(deployment default and current production setting), or `both`. Web push
-needs no third party: the browser subscribes
-directly to Brain's server, payloads are end-to-end encrypted (RFC 8291),
-and VAPID keys are auto-generated on first run.
+Brain delivers reminders and the daily inbox nudge through **Web Push**. The
+browser subscribes directly to Brain's server, payloads are end-to-end
+encrypted (RFC 8291), and VAPID keys are auto-generated on first run. Web Push
+is the sole delivery channel; no third-party notification account or topic is
+required.
 
 ## How it works
 
@@ -18,28 +16,26 @@ and VAPID keys are auto-generated on first run.
 - **Subscriptions**: the PWA subscribes via the Push API and registers the
   subscription at `POST /push/subscriptions` (table `push_subscriptions`).
   Dead subscriptions (push service 404/410) are removed automatically.
-- **Delivery**: the scheduler sends each due reminder to every enabled
-  channel, tracking per-channel fired flags (`notified_at` / 
-  `push_notified_at`) so a failure on one channel retries only that channel.
-  Payloads are encrypted to each subscription; push services relay
-  ciphertext they cannot read.
+- **Delivery**: the scheduler scans due reminders whose `push_notified_at`
+  flag is NULL, sends the encrypted payload, then marks the flag. Failures
+  stay unmarked and retry on the next round; editing a reminder's due date
+  clears the flag and re-arms it. The scanner interval is
+  `DELIVERY_POLL_SECS` (default 30 seconds).
 - **Deep links**: reminder notifications carry `{APP_BASE_URL}/overview/{id}`;
   the daily nudge carries `{APP_BASE_URL}/inbox`. The service worker opens
   these on tap — inside the PWA scope, so installed PWAs open the app.
 
 ## Setup on the phone
 
-1. Deploy (web push is active by default; with no subscriptions it sends
-   nothing, so deploying changes nothing by itself).
+1. Deploy the app.
 2. **iPhone**: add Brain to the Home Screen first (Safari → Share → Add to
    Home Screen) — iOS only exposes Web Push to Home Screen web apps, not
    Safari tabs. Open Brain from the Home Screen.
    **Android/desktop**: open the PWA (installed or browser tab).
 3. Settings → **Enable notifications** → allow the system permission prompt.
    The subscription registers with the server automatically.
-4. Test: create a reminder due in ~1 minute → the notification arrives
-   (web push is usually faster than ntfy's 30 s poll) → tap opens the
-   reminder in the app.
+4. Test: create a reminder due in ~1 minute → the notification arrives within
+   one scanner interval → tap opens the reminder directly in the app.
 
 ## Daily nudge (spec 4.6)
 
@@ -49,22 +45,13 @@ the inbox is non-empty — with the live count ("3 notes waiting in your
 inbox") and a tap link to the inbox. Configurable via vault vars
 `nudge_time` / `nudge_tz`; the sent-date is stored in the `app_kv` table.
 
-## Switching channels
+## Production verification (2026-12-24)
 
-`DELIVERY_CHANNEL` (vault var `delivery_channel`): `ntfy`, `webpush`,
-`both`; the deployment template defaults to `webpush`.
-
-**Production rollout completed 2026-12-24:** the side-by-side (`both`) phase
-was verified on an iPhone Home Screen PWA, including a notification tap that
-opened the reminder directly in the app. Production was then switched to
-`webpush`; the scheduler logged `ntfy=false, webpush=true`, and the final
-test set `push_notified_at` while leaving the ntfy flag unset. ntfy remains
-implemented but disabled and can be re-enabled with `delivery_channel:
-"ntfy"` or `"both"` in `ansible/secrets.yml` followed by a playbook run.
-Removing it is a separate, explicit decision.
-
-Note Safari and the standalone PWA have separate logins — subscribe in the
-context you actually use.
+Web Push is the only active delivery path. An iPhone Home Screen PWA
+subscription received a live test reminder, and tapping it opened that
+reminder directly in the standalone app. The production scheduler and a
+post-cleanup test must both confirm Web Push delivery before this cleanup is
+considered complete.
 
 ## iOS limitations (researched 2026-12)
 
@@ -73,5 +60,6 @@ context you actually use.
 - No action buttons in notifications on iOS (Android Chrome supports them).
 - Declarative Web Push (Safari 18.4+) lets the browser render notifications
   without service-worker JS — more reliable; classic SW push still works.
-- Reports of silently invalidated push tokens exist; for time-critical
-  alerts, keep a second channel (`both`) until trust is established.
+- Reports of silently invalidated push tokens exist. If notifications stop,
+  re-subscribe in Settings; native APNs remains the phase-3 option for
+  time-critical alerts.

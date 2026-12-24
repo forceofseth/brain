@@ -155,8 +155,8 @@ impl Channel for WebPushSender {
             .await
             .map_err(|e| format!("list subscriptions: {e}"))?;
         if subs.is_empty() {
-            // No targets: vacuous success (same semantics as an unconfigured
-            // ntfy topic). New subscribers don't get a backlog burst.
+            // No targets: vacuous success. New subscribers don't get a
+            // backlog burst.
             return Ok(());
         }
         let mut failures = 0;
@@ -194,7 +194,6 @@ mod tests {
             body: "B".into(),
             url: "https://x.example/overview/1".into(),
             tag: "r-abc".into(),
-            ntfy_tag: "alarm_clock".into(),
         };
         let v: serde_json::Value = serde_json::from_slice(&push_payload(&msg)).unwrap();
         assert_eq!(v["title"], "T");

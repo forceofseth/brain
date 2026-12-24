@@ -34,13 +34,8 @@
     #   sos_endpoint: "https://sos-ch-dk-2.exo.io"         # Geneva zone
     #   sos_region: "ch-dk-2"             # must match the endpoint zone
     #   sos_bucket: "brain-backup"
-    # Optional vars (ntfy reminder delivery via hosted ntfy.sh, disabled while
-    # ntfy_topic is empty; setup: docs/ntfy.md):
-    #   ntfy_topic: "<long random topic name, e.g. openssl rand -hex 16>"
-    #   ntfy_token: "tk_..."               # only with a paid ntfy.sh plan (access token)
-    #   ntfy_url: "https://ntfy.sh"        # override only for a different/self-hosted server
-    #   ntfy_poll_secs: 30
-    #   delivery_channel: "webpush"     # ntfy | webpush | both; default webpush (docs/webpush.md)
+    # Optional vars (Web Push reminder delivery + daily nudge; docs/webpush.md):
+    #   delivery_poll_secs: 30          # reminder scanner interval
     #   nudge_time: "20:00"             # daily inbox nudge, local time…
     #   nudge_tz: "Europe/Zurich"       # …in this IANA timezone
 

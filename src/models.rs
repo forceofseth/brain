@@ -18,13 +18,9 @@ pub struct Note {
     /// rewritten). Not exposed in the API; used to compute `ai_rewritten`.
     #[serde(skip)]
     pub ai_rewritten_content: Option<String>,
-    /// Set when the reminder notification was delivered (NULL = not yet
-    /// fired). Not exposed in the API; the ntfy scanner uses it to fire
-    /// each reminder exactly once. Reset when `due` is edited.
-    #[serde(skip)]
-    pub notified_at: Option<String>,
-    /// Set when the reminder was delivered via web push (NULL = not yet).
-    /// Internal only; per-channel exactly-once alongside `notified_at` (ntfy).
+    /// Set when the reminder was delivered via Web Push (NULL = not yet).
+    /// Internal only; provides exactly-once firing and is reset when `due`
+    /// is edited. Not exposed in the API.
     #[serde(skip)]
     pub push_notified_at: Option<String>,
     pub created_at: String,

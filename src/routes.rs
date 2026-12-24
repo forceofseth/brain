@@ -264,7 +264,6 @@ pub async fn update_note(
         r#"UPDATE notes
            SET title = ?, content = ?, status = ?, due = ?,
                ai_rewritten_content = CASE WHEN ? THEN ? ELSE ai_rewritten_content END,
-               notified_at = CASE WHEN ? THEN NULL ELSE notified_at END,
                push_notified_at = CASE WHEN ? THEN NULL ELSE push_notified_at END,
                updated_at = ?
            WHERE id = ?
@@ -276,9 +275,8 @@ pub async fn update_note(
     .bind(&due)
     .bind(payload.ai_rewritten.unwrap_or(false))
     .bind(normalize_whitespace(&content))
-    // Editing the due date re-arms the reminder on every channel:
-    // a moved reminder fires again.
-    .bind(due_changed)
+    // Editing the due date re-arms Web Push delivery: a moved reminder
+    // fires again.
     .bind(due_changed)
     .bind(&now)
     .bind(&id)

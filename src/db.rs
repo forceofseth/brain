@@ -42,7 +42,6 @@ pub async fn init(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     // CREATE TABLE IF NOT EXISTS does not alter existing tables — add new
     // columns in place for databases created by older versions.
     add_column_if_missing(pool, "notes", "ai_rewritten_content", "TEXT").await?;
-    add_column_if_missing(pool, "notes", "notified_at", "TEXT").await?;
     add_column_if_missing(pool, "notes", "push_notified_at", "TEXT").await?;
     sqlx::query(
         r#"CREATE TABLE IF NOT EXISTS categories (
@@ -454,47 +453,27 @@ pub async fn pending_job_count(pool: &SqlitePool, note_id: &str) -> Result<i64, 
     Ok(count)
 }
 
-// --- Reminder delivery (ntfy, spec 4.5) ---------------------------------------
+// --- Reminder delivery (Web Push, spec 4.5) -----------------------------------
 
-/// Which delivery channels are enabled — a reminder is due for a channel
-/// when that channel hasn't fired for it yet (per-channel exactly-once).
-#[derive(Debug, Clone, Copy, Default)]
-pub struct DueChannels {
-    pub ntfy: bool,
-    pub webpush: bool,
-}
-
-/// Active reminders whose due time has passed and that still have at least
-/// one enabled channel left to fire on. Due times are compared as parsed
-/// RFC3339 datetimes, not strings: clients send both `Z` and `+00:00`
-/// variants, which do not compare lexicographically. Reminders with an
-/// unparseable `due` are skipped with a warning — a reminder must never
-/// fail silently.
+/// Active reminders whose due time has passed and that have not yet been
+/// delivered via Web Push. Due times are compared as parsed RFC3339
+/// datetimes, not strings: clients send both `Z` and `+00:00` variants,
+/// which do not compare lexicographically. Reminders with an unparseable
+/// `due` are skipped with a warning — a reminder must never fail silently.
 pub async fn due_reminders(
     pool: &SqlitePool,
     now: chrono::DateTime<chrono::Utc>,
-    channels: DueChannels,
 ) -> Result<Vec<Note>, sqlx::Error> {
-    let mut pending = Vec::new();
-    if channels.ntfy {
-        pending.push("notified_at IS NULL");
-    }
-    if channels.webpush {
-        pending.push("push_notified_at IS NULL");
-    }
-    if pending.is_empty() {
-        return Ok(Vec::new());
-    }
-    let sql = format!(
+    let candidates = sqlx::query_as::<_, Note>(
         "SELECT * FROM notes
          WHERE note_type = 'reminder'
            AND status != 'done'
            AND archived_at IS NULL
            AND due IS NOT NULL
-           AND ({})",
-        pending.join(" OR ")
-    );
-    let candidates = sqlx::query_as::<_, Note>(&sql).fetch_all(pool).await?;
+           AND push_notified_at IS NULL",
+    )
+    .fetch_all(pool)
+    .await?;
     let mut due = Vec::new();
     for note in candidates {
         match note
@@ -516,17 +495,8 @@ pub async fn due_reminders(
     Ok(due)
 }
 
-/// Mark a reminder as notified (fired). Called only after a successful publish.
-pub async fn mark_notified(pool: &SqlitePool, id: &str, now: &str) -> Result<(), sqlx::Error> {
-    sqlx::query("UPDATE notes SET notified_at = ? WHERE id = ?")
-        .bind(now)
-        .bind(id)
-        .execute(pool)
-        .await?;
-    Ok(())
-}
-
-/// Mark a reminder as delivered via web push (per-channel exactly-once).
+/// Mark a reminder as delivered via Web Push. Called only after a successful
+/// send; provides exactly-once firing across scanner rounds.
 pub async fn mark_push_notified(pool: &SqlitePool, id: &str, now: &str) -> Result<(), sqlx::Error> {
     sqlx::query("UPDATE notes SET push_notified_at = ? WHERE id = ?")
         .bind(now)

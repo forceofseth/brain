@@ -1,12 +1,9 @@
-//! Delivery orchestration: channels (ntfy, web push), per-channel
-//! exactly-once reminder firing, and the daily inbox nudge (spec 4.6).
+//! Web Push reminder delivery with exactly-once firing, plus the daily inbox
+//! nudge (spec 4.5/4.6).
 //!
-//! Each channel tracks its own fired flag on the note (`notified_at` for
-//! ntfy, `push_notified_at` for web push), so a failure on one channel
-//! retries only that channel next round — never re-sending on the others.
-//! `DELIVERY_CHANNEL` selects the active channels: `ntfy`, `webpush`,
-//! `both` (default). A channel with no targets (ntfy topic unset, no push
-//! subscriptions) is a no-op success.
+//! `push_notified_at` tracks whether a reminder was delivered. Failures stay
+//! unmarked and are retried on the next scanner round; editing the due date
+//! clears the flag and re-arms the reminder.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -23,17 +20,15 @@ use crate::models::Note;
 /// Max characters of note content sent as a notification body.
 const BODY_MAX_CHARS: usize = 1000;
 
-/// A channel-agnostic notification. `url` is the deep link opened on tap
-/// (absolute URL, inside the PWA scope); `tag` doubles as the web push
-/// Topic header (≤32 base64url chars) and the notification dedup tag.
+/// A notification payload. `url` is the deep link opened on tap (absolute URL,
+/// inside the PWA scope); `tag` doubles as the web push Topic header (≤32
+/// base64url chars) and the notification dedup tag.
 #[derive(Debug, Clone)]
 pub struct PushMessage {
     pub title: String,
     pub body: String,
     pub url: String,
     pub tag: String,
-    /// Emoji name for ntfy's tags field (web push ignores it).
-    pub ntfy_tag: String,
 }
 
 impl PushMessage {
@@ -56,7 +51,6 @@ impl PushMessage {
                 note.id
             ),
             tag: format!("r-{short_id}"),
-            ntfy_tag: "alarm_clock".to_string(),
         }
     }
 
@@ -70,61 +64,29 @@ impl PushMessage {
             ),
             url: format!("{}/inbox", app_base_url.trim_end_matches('/')),
             tag: "daily-nudge".to_string(),
-            ntfy_tag: "memo".to_string(),
         }
     }
 }
 
-/// A delivery channel (ntfy, web push). Errors are stringly — the
-/// orchestrator only needs to log and retry.
+/// The delivery sender. Errors are stringly — the orchestrator only needs to
+/// log and retry.
 #[async_trait]
 pub trait Channel: Send + Sync {
     async fn send(&self, msg: &PushMessage) -> Result<(), String>;
 }
 
-/// The enabled channels. `None` = channel disabled.
-#[derive(Clone, Default)]
-pub struct ChannelSet {
-    pub ntfy: Option<Arc<dyn Channel>>,
-    pub webpush: Option<Arc<dyn Channel>>,
-}
-
-impl ChannelSet {
-    /// Apply DELIVERY_CHANNEL (`ntfy` | `webpush` | `both`, default `both`)
-    /// to the constructed channels.
-    pub fn from_env(ntfy: Option<Arc<dyn Channel>>, webpush: Option<Arc<dyn Channel>>) -> Self {
-        match std::env::var("DELIVERY_CHANNEL").as_deref() {
-            Ok("ntfy") => Self {
-                ntfy,
-                webpush: None,
-            },
-            Ok("webpush") => Self {
-                ntfy: None,
-                webpush,
-            },
-            _ => Self { ntfy, webpush },
-        }
-    }
-
-    fn due_flags(&self) -> db::DueChannels {
-        db::DueChannels {
-            ntfy: self.ntfy.is_some(),
-            webpush: self.webpush.is_some(),
-        }
-    }
-}
-
-/// One scanner round for due reminders. Returns how many reminders are
-/// fully delivered (all enabled channels fired). A channel that fails
-/// stays unmarked and is retried next round; channels that already fired
-/// are not re-sent.
+/// One scanner round for due reminders. Returns how many reminders were
+/// delivered. A failed send stays unmarked and is retried next round.
 pub async fn scan_due(
     pool: &SqlitePool,
-    channels: &ChannelSet,
+    webpush: &Option<Arc<dyn Channel>>,
     now: DateTime<Utc>,
     app_base_url: &str,
 ) -> usize {
-    let due = match db::due_reminders(pool, now, channels.due_flags()).await {
+    let Some(ch) = webpush else {
+        return 0;
+    };
+    let due = match db::due_reminders(pool, now).await {
         Ok(due) => due,
         Err(e) => {
             error!("reminder scan failed: {e}");
@@ -135,43 +97,16 @@ pub async fn scan_due(
     for note in &due {
         let msg = PushMessage::for_reminder(note, app_base_url);
         let now_str = now.to_rfc3339();
-        let mut all_done = true;
-
-        if let Some(ch) = &channels.ntfy {
-            if note.notified_at.is_none() {
-                match ch.send(&msg).await {
-                    Ok(()) => {
-                        if let Err(e) = db::mark_notified(pool, &note.id, &now_str).await {
-                            error!("failed to mark reminder {} notified: {e}", note.id);
-                            all_done = false;
-                        }
-                    }
-                    Err(e) => {
-                        warn!("reminder {} ntfy: {e}", note.id);
-                        all_done = false;
-                    }
+        match ch.send(&msg).await {
+            Ok(()) => {
+                if let Err(e) = db::mark_push_notified(pool, &note.id, &now_str).await {
+                    error!("failed to mark reminder {} push-notified: {e}", note.id);
+                    continue;
                 }
+                delivered += 1;
+                info!("reminder {} delivered", note.id);
             }
-        }
-        if let Some(ch) = &channels.webpush {
-            if note.push_notified_at.is_none() {
-                match ch.send(&msg).await {
-                    Ok(()) => {
-                        if let Err(e) = db::mark_push_notified(pool, &note.id, &now_str).await {
-                            error!("failed to mark reminder {} push-notified: {e}", note.id);
-                            all_done = false;
-                        }
-                    }
-                    Err(e) => {
-                        warn!("reminder {} web push: {e}", note.id);
-                        all_done = false;
-                    }
-                }
-            }
-        }
-        if all_done {
-            delivered += 1;
-            info!("reminder {} delivered", note.id);
+            Err(e) => warn!("reminder {} web push: {e}", note.id),
         }
     }
     delivered
@@ -205,7 +140,7 @@ impl NudgeConfig {
 /// true when a nudge was sent. Skipped silently on empty-inbox days.
 pub async fn maybe_nudge(
     pool: &SqlitePool,
-    channels: &ChannelSet,
+    webpush: &Option<Arc<dyn Channel>>,
     cfg: &NudgeConfig,
     now: DateTime<Utc>,
     app_base_url: &str,
@@ -233,53 +168,48 @@ pub async fn maybe_nudge(
     if count == 0 {
         return false;
     }
+    let Some(ch) = webpush else {
+        return false;
+    };
     let msg = PushMessage::for_nudge(count, app_base_url);
-    let mut any = false;
-    if let Some(ch) = &channels.ntfy {
-        match ch.send(&msg).await {
-            Ok(()) => any = true,
-            Err(e) => warn!("nudge ntfy: {e}"),
+    match ch.send(&msg).await {
+        Ok(()) => {
+            if let Err(e) = db::set_kv(pool, "nudge_last_sent", &today).await {
+                error!("nudge state write failed: {e}");
+            }
+            info!("daily nudge sent ({count} inbox notes)");
+            true
+        }
+        Err(e) => {
+            warn!("nudge web push: {e}");
+            false
         }
     }
-    if let Some(ch) = &channels.webpush {
-        match ch.send(&msg).await {
-            Ok(()) => any = true,
-            Err(e) => warn!("nudge web push: {e}"),
-        }
-    }
-    if any {
-        if let Err(e) = db::set_kv(pool, "nudge_last_sent", &today).await {
-            error!("nudge state write failed: {e}");
-        }
-        info!("daily nudge sent ({count} inbox notes)");
-    }
-    any
 }
 
 /// The scheduler loop: reminder scan + nudge check immediately on start
 /// (reminders that came due while the app was down still fire), then every
-/// NTFY_POLL_SECS (default 30).
+/// DELIVERY_POLL_SECS (default 30).
 pub async fn run_scheduler(
     pool: SqlitePool,
-    channels: ChannelSet,
+    webpush: Option<Arc<dyn Channel>>,
     nudge: Option<NudgeConfig>,
     app_base_url: String,
 ) {
-    let poll_secs: u64 = std::env::var("NTFY_POLL_SECS")
+    let poll_secs: u64 = std::env::var("DELIVERY_POLL_SECS")
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(30);
     info!(
-        "delivery scheduler started (every {poll_secs}s, ntfy={}, webpush={}, nudge={})",
-        channels.ntfy.is_some(),
-        channels.webpush.is_some(),
+        "delivery scheduler started (every {poll_secs}s, webpush={}, nudge={})",
+        webpush.is_some(),
         nudge.is_some()
     );
     loop {
         let now = Utc::now();
-        scan_due(&pool, &channels, now, &app_base_url).await;
+        scan_due(&pool, &webpush, now, &app_base_url).await;
         if let Some(cfg) = &nudge {
-            maybe_nudge(&pool, &channels, cfg, now, &app_base_url).await;
+            maybe_nudge(&pool, &webpush, cfg, now, &app_base_url).await;
         }
         tokio::time::sleep(Duration::from_secs(poll_secs)).await;
     }
@@ -300,7 +230,6 @@ mod tests {
             due: Some("2025-01-15T09:00:00Z".to_string()),
             archived_at: None,
             ai_rewritten_content: None,
-            notified_at: None,
             push_notified_at: None,
             created_at: "2025-01-15T08:00:00Z".to_string(),
             updated_at: "2025-01-15T08:00:00Z".to_string(),

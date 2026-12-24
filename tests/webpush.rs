@@ -56,7 +56,6 @@ fn msg() -> PushMessage {
         body: "call Sarah".to_string(),
         url: "https://brain.example.dev/overview/abc123".to_string(),
         tag: "r-abc123".to_string(),
-        ntfy_tag: "alarm_clock".to_string(),
     }
 }
 

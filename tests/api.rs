@@ -1270,7 +1270,7 @@ async fn ai_rewritten_flag_tracks_material_content_changes() {
     assert_eq!(n7["ai_rewritten"], json!(false));
 }
 
-// --- Delivery: done endpoint, channels, scanner, daily nudge (spec 4.5/4.6) ---
+// --- Delivery: done endpoint, Web Push scanner, daily nudge (spec 4.5/4.6) ---
 
 /// Mock channel: records the messages it was asked to send; `fail` simulates
 /// an unreachable push service. `attempts` counts every send call (including
@@ -1295,14 +1295,8 @@ impl brain::delivery::Channel for MockChannel {
     }
 }
 
-fn channels(
-    ntfy: Option<Arc<MockChannel>>,
-    webpush: Option<Arc<MockChannel>>,
-) -> brain::delivery::ChannelSet {
-    brain::delivery::ChannelSet {
-        ntfy: ntfy.map(|c| c as Arc<dyn brain::delivery::Channel>),
-        webpush: webpush.map(|c| c as Arc<dyn brain::delivery::Channel>),
-    }
+fn channel(mock: Arc<MockChannel>) -> Option<Arc<dyn brain::delivery::Channel>> {
+    Some(mock as Arc<dyn brain::delivery::Channel>)
 }
 
 const BASE: &str = "https://brain.example.dev";
@@ -1320,15 +1314,14 @@ async fn create_reminder(app: &Router, content: &str, due: &str) -> String {
     note["id"].as_str().unwrap().to_string()
 }
 
-async fn notified_flags(pool: &sqlx::SqlitePool, id: &str) -> (bool, bool) {
-    let row = sqlx::query_as::<_, (Option<String>, Option<String>)>(
-        "SELECT notified_at, push_notified_at FROM notes WHERE id = ?",
-    )
-    .bind(id)
-    .fetch_one(pool)
-    .await
-    .unwrap();
-    (row.0.is_some(), row.1.is_some())
+async fn push_notified(pool: &sqlx::SqlitePool, id: &str) -> bool {
+    let delivered: Option<String> =
+        sqlx::query_scalar("SELECT push_notified_at FROM notes WHERE id = ?")
+            .bind(id)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    delivered.is_some()
 }
 
 #[tokio::test]
@@ -1363,7 +1356,7 @@ async fn done_endpoint_rejects_archived_notes() {
 }
 
 #[tokio::test]
-async fn scanner_fires_due_reminders_once_per_channel() {
+async fn scanner_fires_due_reminders_exactly_once() {
     let (app, _dir, pool) = test_app_full("{\"categories\": []}", false).await;
     let now = chrono::Utc::now();
     let past = (now - chrono::Duration::hours(1)).to_rfc3339();
@@ -1382,17 +1375,15 @@ async fn scanner_fires_due_reminders_once_per_channel() {
     .await;
     assert_eq!(status, StatusCode::CREATED);
 
-    let ntfy = Arc::new(MockChannel::default());
     let push = Arc::new(MockChannel::default());
-    let ch = channels(Some(ntfy.clone()), Some(push.clone()));
+    let ch = channel(push.clone());
 
     assert_eq!(brain::delivery::scan_due(&pool, &ch, now, BASE).await, 1);
-    assert_eq!(ntfy.sent.lock().unwrap().len(), 1);
     assert_eq!(push.sent.lock().unwrap().len(), 1);
     // deep link opens the note in the web UI (scoped: never hold the mock's
     // lock across an await — the next scan would deadlock on it)
     {
-        let sent = ntfy.sent.lock().unwrap();
+        let sent = push.sent.lock().unwrap();
         let msg = &sent[0];
         assert!(
             msg.url.ends_with(&format!("/overview/{due_id}")),
@@ -1400,63 +1391,44 @@ async fn scanner_fires_due_reminders_once_per_channel() {
             msg.url
         );
     }
-    assert_eq!(notified_flags(&pool, &due_id).await, (true, true));
+    assert!(push_notified(&pool, &due_id).await);
 
-    // second round: nothing re-fires on either channel
+    // second round: nothing re-fires
     assert_eq!(brain::delivery::scan_due(&pool, &ch, now, BASE).await, 0);
-    assert_eq!(ntfy.sent.lock().unwrap().len(), 1);
     assert_eq!(push.sent.lock().unwrap().len(), 1);
 }
 
 #[tokio::test]
-async fn scanner_retries_only_the_failed_channel() {
+async fn scanner_retries_failed_webpush() {
     let (app, _dir, pool) = test_app_full("{\"categories\": []}", false).await;
     let now = chrono::Utc::now();
     let past = (now - chrono::Duration::hours(1)).to_rfc3339();
     let id = create_reminder(&app, "retry me", &past).await;
 
-    let ntfy = Arc::new(MockChannel::default());
     let push = Arc::new(MockChannel::default());
     push.fail.store(true, std::sync::atomic::Ordering::SeqCst);
-    let ch = channels(Some(ntfy.clone()), Some(push.clone()));
+    let ch = channel(push.clone());
 
-    // round 1: ntfy delivers, web push fails → not fully delivered
     assert_eq!(brain::delivery::scan_due(&pool, &ch, now, BASE).await, 0);
-    assert_eq!(notified_flags(&pool, &id).await, (true, false));
-    assert_eq!(ntfy.attempts.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert!(!push_notified(&pool, &id).await);
     assert_eq!(push.attempts.load(std::sync::atomic::Ordering::SeqCst), 1);
 
-    // round 2 with a healthy push channel: ONLY web push re-sends
     push.fail.store(false, std::sync::atomic::Ordering::SeqCst);
     assert_eq!(brain::delivery::scan_due(&pool, &ch, now, BASE).await, 1);
-    assert_eq!(ntfy.attempts.load(std::sync::atomic::Ordering::SeqCst), 1);
     assert_eq!(push.attempts.load(std::sync::atomic::Ordering::SeqCst), 2);
-    assert_eq!(notified_flags(&pool, &id).await, (true, true));
+    assert!(push_notified(&pool, &id).await);
 }
 
 #[tokio::test]
-async fn scanner_respects_channel_selection() {
+async fn scanner_without_sender_leaves_reminder_pending() {
     let (app, _dir, pool) = test_app_full("{\"categories\": []}", false).await;
     let now = chrono::Utc::now();
     let past = (now - chrono::Duration::hours(1)).to_rfc3339();
+    let id = create_reminder(&app, "no sender", &past).await;
+    let ch: Option<Arc<dyn brain::delivery::Channel>> = None;
 
-    // ntfy only: push flag untouched
-    let id1 = create_reminder(&app, "ntfy only", &past).await;
-    let ntfy = Arc::new(MockChannel::default());
-    let ch = channels(Some(ntfy.clone()), None);
-    assert_eq!(brain::delivery::scan_due(&pool, &ch, now, BASE).await, 1);
-    assert_eq!(notified_flags(&pool, &id1).await, (true, false));
-
-    // web push only: id1 already fired on ntfy but is still pending for web
-    // push (per-channel exactly-once), so BOTH reminders get their web push
-    // delivery now; id2 has never fired on ntfy.
-    let id2 = create_reminder(&app, "push only", &past).await;
-    let push = Arc::new(MockChannel::default());
-    let ch = channels(None, Some(push.clone()));
-    assert_eq!(brain::delivery::scan_due(&pool, &ch, now, BASE).await, 2);
-    assert_eq!(notified_flags(&pool, &id1).await, (true, true));
-    assert_eq!(notified_flags(&pool, &id2).await, (false, true));
-    assert_eq!(push.sent.lock().unwrap().len(), 2);
+    assert_eq!(brain::delivery::scan_due(&pool, &ch, now, BASE).await, 0);
+    assert!(!push_notified(&pool, &id).await);
 }
 
 #[tokio::test]
@@ -1477,23 +1449,22 @@ async fn scanner_skips_done_and_archived_reminders() {
     )
     .await;
 
-    let ntfy = Arc::new(MockChannel::default());
-    let ch = channels(Some(ntfy.clone()), None);
+    let push = Arc::new(MockChannel::default());
+    let ch = channel(push.clone());
     assert_eq!(brain::delivery::scan_due(&pool, &ch, now, BASE).await, 0);
-    assert!(ntfy.sent.lock().unwrap().is_empty());
+    assert!(push.sent.lock().unwrap().is_empty());
 }
 
 #[tokio::test]
-async fn editing_due_rearms_reminder_on_all_channels() {
+async fn editing_due_rearms_webpush() {
     let (app, _dir, pool) = test_app_full("{\"categories\": []}", false).await;
     let now = chrono::Utc::now();
     let past = (now - chrono::Duration::hours(1)).to_rfc3339();
     let future = (now + chrono::Duration::hours(1)).to_rfc3339();
 
     let id = create_reminder(&app, "movable", &past).await;
-    let ntfy = Arc::new(MockChannel::default());
     let push = Arc::new(MockChannel::default());
-    let ch = channels(Some(ntfy.clone()), Some(push.clone()));
+    let ch = channel(push.clone());
 
     assert_eq!(brain::delivery::scan_due(&pool, &ch, now, BASE).await, 1);
 
@@ -1507,10 +1478,10 @@ async fn editing_due_rearms_reminder_on_all_channels() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(notified_flags(&pool, &id).await, (false, false));
+    assert!(!push_notified(&pool, &id).await);
     assert_eq!(brain::delivery::scan_due(&pool, &ch, now, BASE).await, 0);
 
-    // moving it back to the past fires again on both channels
+    // moving it back to the past fires again
     let (status, _) = call(
         &app,
         "PATCH",
@@ -1521,7 +1492,6 @@ async fn editing_due_rearms_reminder_on_all_channels() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(brain::delivery::scan_due(&pool, &ch, now, BASE).await, 1);
-    assert_eq!(ntfy.sent.lock().unwrap().len(), 2);
     assert_eq!(push.sent.lock().unwrap().len(), 2);
 }
 
@@ -1540,8 +1510,8 @@ async fn scanner_accepts_both_rfc3339_due_variants() {
     create_reminder(&app, "zulu variant", &zulu).await;
     create_reminder(&app, "offset variant", &offset).await;
 
-    let ntfy = Arc::new(MockChannel::default());
-    let ch = channels(Some(ntfy.clone()), None);
+    let push = Arc::new(MockChannel::default());
+    let ch = channel(push.clone());
     assert_eq!(brain::delivery::scan_due(&pool, &ch, now, BASE).await, 2);
 }
 
@@ -1571,21 +1541,21 @@ async fn nudge_sends_count_and_inbox_link_once_per_day() {
     }
     create_reminder(&app, "a reminder", "2025-01-15T09:00:00Z").await;
 
-    let ntfy = Arc::new(MockChannel::default());
-    let ch = channels(Some(ntfy.clone()), None);
+    let push = Arc::new(MockChannel::default());
+    let ch = channel(push.clone());
     let cfg = nudge_cfg("20:00", chrono_tz::UTC);
     let day = chrono::NaiveDate::from_ymd_opt(2026, 1, 15).unwrap();
 
     // before 20:00 → no send
     let before = day.and_hms_opt(19, 0, 0).unwrap().and_utc();
     assert!(!brain::delivery::maybe_nudge(&pool, &ch, &cfg, before, BASE).await);
-    assert!(ntfy.sent.lock().unwrap().is_empty());
+    assert!(push.sent.lock().unwrap().is_empty());
 
     // after 20:00 → sends with the live count and the inbox deep link
     let after = day.and_hms_opt(20, 30, 0).unwrap().and_utc();
     assert!(brain::delivery::maybe_nudge(&pool, &ch, &cfg, after, BASE).await);
     {
-        let sent = ntfy.sent.lock().unwrap();
+        let sent = push.sent.lock().unwrap();
         assert_eq!(sent.len(), 1);
         assert_eq!(sent[0].body, "2 notes waiting in your inbox");
         assert_eq!(sent[0].url, format!("{BASE}/inbox"));
@@ -1594,19 +1564,19 @@ async fn nudge_sends_count_and_inbox_link_once_per_day() {
     // later the same day → no double send
     let later = day.and_hms_opt(22, 0, 0).unwrap().and_utc();
     assert!(!brain::delivery::maybe_nudge(&pool, &ch, &cfg, later, BASE).await);
-    assert_eq!(ntfy.sent.lock().unwrap().len(), 1);
+    assert_eq!(push.sent.lock().unwrap().len(), 1);
 
     // the next day → sends again
     let next_day = after + chrono::Duration::days(1);
     assert!(brain::delivery::maybe_nudge(&pool, &ch, &cfg, next_day, BASE).await);
-    assert_eq!(ntfy.sent.lock().unwrap().len(), 2);
+    assert_eq!(push.sent.lock().unwrap().len(), 2);
 }
 
 #[tokio::test]
 async fn nudge_skips_empty_inbox_without_marking_the_day() {
     let (app, _dir, pool) = test_app_full("{\"categories\": []}", false).await;
-    let ntfy = Arc::new(MockChannel::default());
-    let ch = channels(Some(ntfy.clone()), None);
+    let push = Arc::new(MockChannel::default());
+    let ch = channel(push.clone());
     let cfg = nudge_cfg("20:00", chrono_tz::UTC);
     let evening = chrono::NaiveDate::from_ymd_opt(2026, 1, 15)
         .unwrap()
@@ -1616,7 +1586,7 @@ async fn nudge_skips_empty_inbox_without_marking_the_day() {
 
     // empty inbox → no nudge, and the day is NOT marked as sent…
     assert!(!brain::delivery::maybe_nudge(&pool, &ch, &cfg, evening, BASE).await);
-    assert!(ntfy.sent.lock().unwrap().is_empty());
+    assert!(push.sent.lock().unwrap().is_empty());
 
     // …so when a note arrives later that evening, the nudge still fires
     let (status, _) = call(
@@ -1630,7 +1600,7 @@ async fn nudge_skips_empty_inbox_without_marking_the_day() {
     assert_eq!(status, StatusCode::CREATED);
     assert!(brain::delivery::maybe_nudge(&pool, &ch, &cfg, evening, BASE).await);
     assert_eq!(
-        ntfy.sent.lock().unwrap()[0].body,
+        push.sent.lock().unwrap()[0].body,
         "1 note waiting in your inbox"
     );
 }
@@ -1641,8 +1611,8 @@ async fn nudge_respects_timezone() {
     // Zurich in January is UTC+1: 20:00 local = 19:00 UTC
     let cfg = nudge_cfg("20:00", chrono_tz::Europe::Zurich);
     let day = chrono::NaiveDate::from_ymd_opt(2026, 1, 15).unwrap();
-    let ntfy = Arc::new(MockChannel::default());
-    let ch = channels(Some(ntfy.clone()), None);
+    let push = Arc::new(MockChannel::default());
+    let ch = channel(push.clone());
 
     // inbox non-empty so only the time gate decides
     db::set_kv(&pool, "seed", "1").await.unwrap();

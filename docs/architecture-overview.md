@@ -39,8 +39,8 @@ iPhone                    Mac                    Any browser
               │   ├── LLM 7–14B quantized: categorization   │
               │   └── embeddings (phase 2)                  │
               │                                             │
-              │  in-app scheduler: reminders→ntfy (done),       │
-              │  daily nudge (ph 2) · cron: backups,          │
+              │  in-app scheduler: reminders→Web Push (done),       │
+              │  daily nudge (done) · cron: backups,          │
               │  email poll (ph 2)                            │
               │  cron hourly ── age-encrypted full backup  │
               │        → Exoscale SOS, 7-day rotation       │
@@ -55,7 +55,7 @@ Design principles: all devices are pure clients (no local backends); the VPS is 
 
 - **Capture**: Shortcut / Handy / web form / CLI → `POST /notes {content, source, type?, due?, categories?}` → SQLite, `status: inbox`. Reminders are stored *immediately* with their due date — independent of any later session.
 - **Categorization** (manual trigger, e.g. daily evening): UI button → backend loads inbox note + existing category list → Ollama `/api/generate` → JSON proposal (categories, optional suggested due date) → **human confirms/edits** → note filed. AI proposes, human disposes; no auto-filing.
-- **Reminder delivery** (implemented): the in-app scheduler scans due `pending` reminders → publishes via the enabled channels (`DELIVERY_CHANNEL`: ntfy and/or Web Push) → notification → tap opens the note in the web UI (`/overview/{id}` — `/notes/{id}` collides with the API route of the same shape) → Done button (a scoped "Done" HTTP action button on Android is a later slice). A daily inbox nudge (4.6) sends the live inbox count with a tap link to the inbox.
+- **Reminder delivery** (implemented): the in-app scheduler scans due `pending` reminders → sends an end-to-end-encrypted Web Push notification → tap opens the note directly in the PWA (`/overview/{id}` — `/notes/{id}` collides with the API route of the same shape) → Done button. A daily inbox nudge (4.6) sends the live inbox count with a tap link to the inbox.
 
 ## 4. Tech stack & rationale
 
@@ -67,7 +67,7 @@ Design principles: all devices are pure clients (no local backends); the VPS is 
 | AI runtime | Ollama on the same VPS, **localhost-only** | Local models, zero per-call cost, notes never processed by third parties |
 | Speech-to-text | On-device: Handy (macOS), iOS Dictate Text | Privacy, speed, €0 server cost; upgrade path: Whisper Notes app (drop-in) |
 | TLS/proxy | Caddy, automatic Let's Encrypt | Zero-config HTTPS; `.dev` TLD is HSTS-preloaded |
-| Push (ph 2) | ntfy.sh | Simple pub/sub to iOS; supports action buttons |
+| Push | Web Push (RFC 8291 + VAPID) | End-to-end-encrypted payloads; no third-party notification account |
 | Backups | Hourly cron: consistent SQLite snapshot → **age public-key encryption** (private key offline) → **Exoscale SOS**, 7-day rotation; on-demand Markdown export for portability | Private key never on server; RPO ≤ 1 h (accepted trade-off) |
 
 ## 5. Security model
@@ -86,7 +86,8 @@ Design principles: all devices are pure clients (no local backends); the VPS is 
 ## 7. Scope
 
 - **MVP (week 1)**: capture via Shortcut (text/voice/remind), Handy→web form, CLI, web form · inbox · list/view/edit/delete · to-do checkboxes · tags/categories · full-text search · AI categorization (propose-and-confirm) · Markdown export · foundation (VPS, hardening, auth, backups, tests, CI)
-- **Phase 2**: reminder delivery (ntfy) + tick-off · daily categorization nudge · date extraction · share-sheet capture · email-to-inbox (IMAP poll) · OCR (on-device) · ask-your-brain RAG chat · related-notes sidebar · semantic search · PWA · structured todos · **AI text cleanup/reformatting during categorization** (before/after diff on confirm)
+- **Done since MVP**: Web Push reminder delivery + tick-off · daily categorization nudge · PWA
+- **Phase 2**: date extraction · share-sheet capture · email-to-inbox (IMAP poll) · OCR (on-device) · ask-your-brain RAG chat · related-notes sidebar · semantic search · structured todos · **AI text cleanup/reformatting during categorization** (before/after diff on confirm)
 - **Phase 3 / deferred**: auto-categorization above threshold · fine-tuned model · native iOS voice app · APNs · client-side E2E encryption · weekly review (deferred by user)
 
 ## 8. Costs
@@ -99,6 +100,6 @@ Design principles: all devices are pure clients (no local backends); the VPS is 
 2. ~~Separation model question~~ — resolved: space concept removed entirely (v0.6.0), one global collection
 3. ~~Backup target~~ — resolved: **Exoscale SOS** (hourly, age public-key encrypted, 7-day rotation).
 4. Categorization model choice — constrained to **7B quantized (Q4_K_M)** on the 8 GB VPS (Qwen 2.5 7B vs Mistral 7B, benchmark on real notes); 8B/14B only after RAM upgrade.
-5. Hosted ntfy.sh vs self-hosted ntfy (token privacy for the "Done" action button).
+5. ~~Notification provider choice~~ — resolved: Web Push is the sole channel; payloads are end-to-end encrypted.
 6. E2E encryption vs server-side AI — the fundamental trade-off to revisit in phase 3.
 7. **Categorization timing** (raised by user): manual batch trigger vs **background auto-propose on every new note** — hybrid keeps capture instant while proposals wait in the inbox for human confirmation.

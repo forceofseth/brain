@@ -1,4 +1,4 @@
-use brain::{ai, build_app, db, delivery, ntfy, webpush, AppState};
+use brain::{ai, build_app, db, delivery, webpush, AppState};
 use std::net::SocketAddr;
 use std::sync::Arc;
 use tracing_subscriber::EnvFilter;
@@ -28,7 +28,7 @@ async fn main() {
 
     // VAPID keys for web push: auto-generated on first run, persisted at
     // VAPID_KEYS_FILE (default ./vapid.json; /data/vapid.json in prod, next
-    // to the database volume). Failure disables web push, not the app.
+    // to the database volume). Failure disables delivery, not the app.
     let vapid_path = std::env::var("VAPID_KEYS_FILE").unwrap_or_else(|_| "vapid.json".to_string());
     let vapid_keys = match webpush::VapidKeys::load_or_generate(&vapid_path) {
         Ok(keys) => Some(Arc::new(keys)),
@@ -53,18 +53,11 @@ async fn main() {
     // Background worker: processes the ai_jobs queue (one job at a time).
     tokio::spawn(ai::run_worker(pool.clone(), provider, ai_enabled));
 
-    // Delivery (spec 4.5 reminders + 4.6 daily nudge). Channels are selected
-    // by DELIVERY_CHANNEL (ntfy | webpush | both, default both); a channel
-    // with no configuration/targets is a no-op.
+    // Delivery (spec 4.5 reminders + 4.6 daily nudge) uses Web Push only.
+    // With no subscriptions, sending is a no-op so new subscribers do not
+    // receive a backlog burst.
     let app_base_url = std::env::var("APP_BASE_URL")
         .unwrap_or_else(|_| "https://brain.lukaskiefer.dev".to_string());
-    let ntfy_channel: Option<Arc<dyn delivery::Channel>> = match ntfy::NtfyConfig::from_env() {
-        Some(config) => Some(Arc::new(ntfy::NtfyNotifier::new(config))),
-        None => {
-            tracing::info!("ntfy channel disabled (NTFY_TOPIC not set)");
-            None
-        }
-    };
     let webpush_channel: Option<Arc<dyn delivery::Channel>> = vapid_keys.map(|keys| {
         Arc::new(webpush::WebPushSender::new(
             pool.clone(),
@@ -72,14 +65,13 @@ async fn main() {
             app_base_url.clone(),
         )) as Arc<dyn delivery::Channel>
     });
-    let channels = delivery::ChannelSet::from_env(ntfy_channel, webpush_channel);
     let nudge = delivery::NudgeConfig::from_env();
     if nudge.is_none() {
         tracing::warn!("daily nudge disabled (invalid NUDGE_TIME or NUDGE_TZ)");
     }
     tokio::spawn(delivery::run_scheduler(
         pool.clone(),
-        channels,
+        webpush_channel,
         nudge,
         app_base_url,
     ));

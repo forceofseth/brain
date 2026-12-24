@@ -101,7 +101,6 @@ Manual deploy: `ssh brain-server 'cd /opt/brain && sudo git pull && sudo docker 
 
 Backup & restore: [docs/restore.md](docs/restore.md) ·
 Secrets management: [docs/secrets-management.md](docs/secrets-management.md) ·
-ntfy reminder setup: [docs/ntfy.md](docs/ntfy.md) ·
 Web push + daily nudge: [docs/webpush.md](docs/webpush.md)
 
 ## Status
@@ -112,8 +111,6 @@ sheets, create flow, installable with offline shell), AI categorization
 (slice 5, Ollama) with propose-and-confirm, AI note rewrite, and reminder
 delivery via **Web Push** (in-app scheduler, exactly-once firing, deep links
 into the app) plus the **daily inbox nudge** (spec 4.6, configurable evening
-time). Production is **web push only**, verified on an iPhone Home Screen
-PWA: notification taps open the reminder directly in the app. **ntfy remains
-implemented but disabled** pending a separate removal decision. Next:
-go-live migrations; the ntfy Done action button is parked. See the spec for
-the full phase plan.
+time). **Web Push is the sole delivery channel**, verified on an iPhone Home
+Screen PWA: notification taps open the reminder directly in the app. Next:
+go-live migrations. See the spec for the full phase plan.

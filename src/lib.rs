@@ -9,7 +9,6 @@ pub mod auth;
 pub mod db;
 pub mod delivery;
 pub mod models;
-pub mod ntfy;
 pub mod routes;
 pub mod webpush;
 
