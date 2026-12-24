@@ -59,6 +59,7 @@ export default function NoteDetail() {
   const [categoriesOpen, setCategoriesOpen] = createSignal(false);
   const [dateOpen, setDateOpen] = createSignal(false);
   const [confirmDelete, setConfirmDelete] = createSignal(false);
+  const [confirmDiscard, setConfirmDiscard] = createSignal(false);
 
   // --- categories sheet state ---
   const [allCategories, setAllCategories] = createSignal<CategoryCount[]>([]);
@@ -177,6 +178,25 @@ export default function NoteDetail() {
   };
 
   // --- edit mode ---
+  /** True when the editor holds changes that differ from the loaded note. */
+  const isDirty = () => {
+    const n = note();
+    return (
+      editing() &&
+      !!n &&
+      (editTitle() !== n.title || editContent() !== n.content)
+    );
+  };
+
+  /** Back button: guard unsaved edits so they are never lost silently. */
+  const goBack = () => {
+    if (isDirty()) {
+      setConfirmDiscard(true);
+    } else {
+      navigate(basePath());
+    }
+  };
+
   const startEdit = () => {
     const n = note();
     if (!n) return;
@@ -331,7 +351,7 @@ export default function NoteDetail() {
           <>
             <div class="detail-header">
               <button
-                onClick={() => navigate(basePath())}
+                onClick={goBack}
                 aria-label="Back"
                 style={{ display: 'flex', padding: '4px' }}
               >
@@ -665,6 +685,20 @@ export default function NoteDetail() {
         confirmLabel="Delete"
         onConfirm={permanentDelete}
         onCancel={() => setConfirmDelete(false)}
+      />
+
+      {/* Unsaved-changes guard: back button while editing dirty content */}
+      <ConfirmDialog
+        open={confirmDiscard()}
+        title="Discard unsaved changes?"
+        message="Your edits to this note will be lost."
+        confirmLabel="Discard"
+        cancelLabel="Keep editing"
+        onConfirm={() => {
+          setConfirmDiscard(false);
+          navigate(basePath());
+        }}
+        onCancel={() => setConfirmDiscard(false)}
       />
     </div>
   );
