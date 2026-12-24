@@ -34,15 +34,13 @@ export default function NoteDetail() {
   const navigate = useNavigate();
 
   // Archive context: /archive/:id — everything else is an active note.
-  // /notes/:id is the notification tap-through URL (ntfy reminders):
-  // status-agnostic, back returns to the overview where reminders live.
   const isArchive = () => location.pathname.startsWith('/archive');
   const basePath = () =>
     isArchive()
       ? '/archive'
-      : location.pathname.startsWith('/inbox')
-        ? '/inbox'
-        : '/overview';
+      : location.pathname.startsWith('/overview')
+        ? '/overview'
+        : '/inbox';
 
   const [note, { refetch, mutate }] = createResource(
     () => ({ id: params.id ?? '', archived: isArchive() }),

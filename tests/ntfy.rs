@@ -87,11 +87,11 @@ async fn notifier_publishes_json_with_auth_click_and_view_action() {
     assert_eq!(body["topic"], "brain-reminders");
     assert_eq!(body["title"], "Call Sarah");
     assert_eq!(body["message"], "about the trip");
-    assert_eq!(body["click"], "https://brain.example.dev/notes/abc123");
+    assert_eq!(body["click"], "https://brain.example.dev/overview/abc123");
     assert_eq!(body["actions"][0]["action"], "view");
     assert_eq!(
         body["actions"][0]["url"],
-        "https://brain.example.dev/notes/abc123"
+        "https://brain.example.dev/overview/abc123"
     );
 }
 

@@ -33,9 +33,6 @@ render(
         <Route path="/settings/categories" component={CategoriesSettings} />
         <Route path="/archive" component={Archive} />
         <Route path="/archive/:id" component={NoteDetail} />
-        {/* Notification tap-through target (ntfy reminders, spec 4.5):
-            status-agnostic note URL — /notes/:id opens any active note. */}
-        <Route path="/notes/:id" component={NoteDetail} />
         <Route path="*" component={() => <Navigate href="/inbox" />} />
       </Route>
     </Router>

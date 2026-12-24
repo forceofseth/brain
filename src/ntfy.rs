@@ -127,9 +127,14 @@ impl Notifier for NtfyNotifier {
 /// The ntfy JSON publish body for a reminder (spec 4.5 flow 1): tapping the
 /// notification (`click`) or the "Open" view action opens the note in the
 /// web UI. No done-token is stored at ntfy in this slice.
+///
+/// The URL uses /overview/{id}, NOT /notes/{id}: the latter collides with
+/// the token-protected API route GET /notes/{id}, so a fresh browser load
+/// (what a notification tap is) would hit the API and get a 401 instead of
+/// the SPA. /overview/{id} is an existing SPA route that serves index.html.
 pub fn reminder_payload(note: &Note, config: &NtfyConfig) -> serde_json::Value {
     let url = format!(
-        "{}/notes/{}",
+        "{}/overview/{}",
         config.app_base_url.trim_end_matches('/'),
         note.id
     );
@@ -226,11 +231,11 @@ mod tests {
         assert_eq!(p["topic"], "brain-reminders");
         assert_eq!(p["title"], "Call Sarah");
         assert_eq!(p["message"], "about the trip");
-        assert_eq!(p["click"], "https://brain.example.dev/notes/abc123");
+        assert_eq!(p["click"], "https://brain.example.dev/overview/abc123");
         assert_eq!(p["actions"][0]["action"], "view");
         assert_eq!(
             p["actions"][0]["url"],
-            "https://brain.example.dev/notes/abc123"
+            "https://brain.example.dev/overview/abc123"
         );
     }
 
