@@ -1,6 +1,6 @@
 # Second Brain — Project Specification
 
-*Version 0.6.0 — personal/work space concept REMOVED entirely (schema, API, UI; one global note collection). Previous: v0.5.0 — schema unified to multi-category model (categories replace category+tags; links deferred; AI proposes existing categories only). Previous: v0.4.4 — backup provider switched to Exoscale SOS (Geneva zone), rotation now script-side (v0.4.4). Previous: v0.4.3 — Handy direct-to-app capture researched and parked (v0.4.3, section 6 item 8): Handy webhook paste target POSTs transcriptions straight to the app; open checks: auth header support + second hotkey. VPS: netcup 8 GB (v0.4.2, 7B constraint, upgrade path). Backups: hourly age-encrypted → SOS, 7-day rotation (v0.4.1). Setup via Ansible. AI text cleanup in phase 2. Categorization timing OPEN. A2 date extraction phase 2. Private/work space concept REMOVED (v0.6.0). Tech stack: Rust + SolidJS/TS/Vite. Weekly review DEFERRED. Daily nudge (4.6). Reminders direct at capture (4.5). App address: brain.lukaskiefer.dev (Porkbun). See `research/` notes.*
+*Version 0.7.0 — Web Push delivery channel + daily inbox nudge implemented (4.5/4.6, DELIVERY_CHANNEL ntfy|webpush|both); notification tap URL fixed to /overview/{id} (API route collision). Previous: v0.6.0 — personal/work space concept REMOVED entirely (schema, API, UI; one global note collection). Previous: v0.5.0 — schema unified to multi-category model (categories replace category+tags; links deferred; AI proposes existing categories only). Previous: v0.4.4 — backup provider switched to Exoscale SOS (Geneva zone), rotation now script-side (v0.4.4). Previous: v0.4.3 — Handy direct-to-app capture researched and parked (v0.4.3, section 6 item 8): Handy webhook paste target POSTs transcriptions straight to the app; open checks: auth header support + second hotkey. VPS: netcup 8 GB (v0.4.2, 7B constraint, upgrade path). Backups: hourly age-encrypted → SOS, 7-day rotation (v0.4.1). Setup via Ansible. AI text cleanup in phase 2. Categorization timing OPEN. A2 date extraction phase 2. Private/work space concept REMOVED (v0.6.0). Tech stack: Rust + SolidJS/TS/Vite. Weekly review DEFERRED. Daily nudge (4.6). Reminders direct at capture (4.5). App address: brain.lukaskiefer.dev (Porkbun). See `research/` notes.*
 
 ## 1. Vision
 
@@ -101,13 +101,13 @@ Tables (sketch):
 - **Embeddings (phase 2)**: small embedding model (nomic-embed-text / bge-small) for related-note linking and semantic search — the foundation of the later RAG phase. Research showed linking needs no LLM at all.
 - **No STT on the VPS** (decided): keeps RAM free for the LLM and audio off the server.
 
-### 4.5 Reminders (capture path specified now; delivery in phase 2)
+### 4.5 Reminders (capture + delivery implemented)
 
 - **Reminders are first-class at capture time — independent of categorization.** `POST /notes` accepts `type: reminder` + `due` immediately; the reminder is stored right away and fires on time even if the note is never categorized.
 - **Entry path 1 (primary, direct)**: Shortcut "Remind" mode (or CLI `brain capture --remind "<datetime>"`) → pick date/time in iOS → dictate/type the text → backend stores the reminder immediately. No AI involved, no waiting for any session.
 - **Entry path 2 (AI-assisted suggestion, convenience only)**: a plain note containing a date ("meeting Friday 15:00") → during a categorization session the model *suggests* a due date → one tap converts it to a reminder. Never the only way to set a reminder.
 - Reminder = note with `type: reminder` + `due` field + `status` (`pending` → `done`).
-- **Delivery (implemented, in-app scheduler)**: the app's background scheduler scans due `pending` reminders → publishes to **ntfy.sh** topic (token-protected) → ntfy iOS app shows the notification. (Originally specced as VPS cron; implemented in-app like the AI worker — no host cron needed.)
+- **Delivery (implemented, in-app scheduler)**: the app's background scheduler scans due `pending` reminders → publishes via the enabled channels (`DELIVERY_CHANNEL`: **ntfy** and/or **Web Push**, default `both`) → notification on the phone. Per-channel exactly-once firing (`notified_at` / `push_notified_at`), failures retry only the failed channel, due edits re-arm both. (Originally specced as VPS cron; implemented in-app like the AI worker — no host cron needed.) **Web Push** (docs/webpush.md): VAPID keys auto-generated on first run, payloads end-to-end encrypted (RFC 8291), subscriptions via Settings → Enable notifications; on iOS requires the Home Screen app and taps open the PWA standalone. **ntfy** (docs/ntfy.md): hosted ntfy.sh topic, JSON publish with click + view action.
 - **Ticking off from the notification** — two flows:
   1. **Tap → web UI (primary, robust)**: notification carries a `view` action / click URL → opens `https://brain.lukaskiefer.dev/overview/{id}` (NOT `/notes/{id}` — that path collides with the token-protected API route `GET /notes/{id}`, so a fresh browser load would hit the API and 401 instead of serving the SPA) → **Done** button in the web UI → `POST /notes/{id}/done`. Works identically on iOS and Android; no token stored at ntfy.
   2. **"Done" HTTP action button (convenience)**: ntfy `http` action → `POST https://brain.lukaskiefer.dev/notes/{id}/done` with a **dedicated low-privilege done-token**. Android: button directly in the notification. iOS: supported but less polished. Privacy note: with hosted ntfy.sh the token is stored on ntfy's servers — acceptable for a scoped done-token; self-host ntfy later if unwanted.
@@ -117,7 +117,7 @@ Tables (sketch):
 ### 4.6 Working rhythm — daily filing (weekly review deferred)
 
 - **Daily filing (categorization session)** — optional, ~5 min in the evening: run the manual categorize trigger on the day's inbox notes, confirm proposals. Keeps the inbox near zero. Purely about *where notes live*. This is the working rhythm for now.
-- **Daily categorization nudge** (user request, v0.3.5; phase 2 delivery): VPS cron publishes a daily ntfy message at a user-chosen time (e.g. 20:00) containing the **live inbox count** ("3 notes waiting in your inbox") plus a tap-through `view` action that opens the web UI inbox — where the **Categorize** button sits. Tap → land on inbox → one click → done. *Zero-build interim:* a recurring entry in Apple Reminders achieves the same nudge today, without any backend.
+- **Daily categorization nudge** (user request, v0.3.5; **implemented**): the in-app scheduler sends one nudge per day after `NUDGE_TIME` (default 20:00) in `NUDGE_TZ` (default Europe/Zurich, DST-aware) — only when the inbox is non-empty — containing the **live inbox count** ("3 notes waiting in your inbox") plus a tap-through deep link that opens the **inbox** in the app (`{APP_BASE_URL}/inbox`) — where the **Categorize** button sits. Once per local date (state in `app_kv`); delivered via the enabled channels. *Zero-build interim:* a recurring entry in Apple Reminders achieves the same nudge without any backend.
 - **Weekly review — DEFERRED by user (v0.3.4), parked for later.** Concept kept for reference: a ~20–30 min weekly maintenance habit (empty inbox, tick off/reschedule reminders, scan projects, capture loose ends, pick weekly focus), later supported by a Review screen + recurring reminder. Not in scope until the user revisits it.
 
 **Reminders never wait for any session** — they are set at capture time (section 4.5).
@@ -150,7 +150,7 @@ Tables (sketch):
 - `brain export` markdown dump (on-demand portability) + **hourly age-encrypted full backups to Exoscale SOS, 7-day rotation** + restore drills (see section 9)
 - CI pipeline (GitHub Actions): lint + unit tests + end-to-end tests on every push (see section 9)
 
-**Out (later phases):** embeddings linking, semantic search/RAG, reminders + ntfy, native iOS voice app, auto-categorization, fine-tuning.
+**Out (later phases):** embeddings linking, semantic search/RAG, native iOS voice app, auto-categorization, fine-tuning.
 
 ## 6. Later phases (parking lot)
 
