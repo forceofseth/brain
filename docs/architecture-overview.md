@@ -39,8 +39,9 @@ iPhone                    Mac                    Any browser
               │   ├── LLM 7–14B quantized: categorization   │
               │   └── embeddings (phase 2)                  │
               │                                             │
-              │  cron: reminders→ntfy (ph 2), daily nudge,  │
-              │        backups, email poll (ph 2)           │
+              │  in-app scheduler: reminders→ntfy (done),       │
+              │  daily nudge (ph 2) · cron: backups,          │
+              │  email poll (ph 2)                            │
               │  cron hourly ── age-encrypted full backup  │
               │        → Exoscale SOS, 7-day rotation       │
               └─────────────────────────────────────────────┘
@@ -54,7 +55,7 @@ Design principles: all devices are pure clients (no local backends); the VPS is 
 
 - **Capture**: Shortcut / Handy / web form / CLI → `POST /notes {content, source, type?, due?, categories?}` → SQLite, `status: inbox`. Reminders are stored *immediately* with their due date — independent of any later session.
 - **Categorization** (manual trigger, e.g. daily evening): UI button → backend loads inbox note + existing category list → Ollama `/api/generate` → JSON proposal (categories, optional suggested due date) → **human confirms/edits** → note filed. AI proposes, human disposes; no auto-filing.
-- **Reminder delivery** (phase 2): cron scans due `pending` reminders → publishes to ntfy.sh → iOS notification → tap opens the note in the web UI → Done button (or a scoped "Done" HTTP action button on Android).
+- **Reminder delivery** (implemented): the in-app scheduler scans due `pending` reminders → publishes to ntfy.sh → iOS notification → tap opens the note in the web UI (`/notes/{id}`) → Done button (a scoped "Done" HTTP action button on Android is a later slice).
 
 ## 4. Tech stack & rationale
 

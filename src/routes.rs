@@ -255,6 +255,7 @@ pub async fn update_note(
             }
         }
     }
+    let due_changed = payload.due.is_some() && payload.due != existing.due;
     let due = payload.due.or(existing.due);
     let now = Utc::now().to_rfc3339();
 
@@ -262,6 +263,7 @@ pub async fn update_note(
         r#"UPDATE notes
            SET title = ?, content = ?, status = ?, due = ?,
                ai_rewritten_content = CASE WHEN ? THEN ? ELSE ai_rewritten_content END,
+               notified_at = CASE WHEN ? THEN NULL ELSE notified_at END,
                updated_at = ?
            WHERE id = ?
            RETURNING *"#,
@@ -272,6 +274,8 @@ pub async fn update_note(
     .bind(&due)
     .bind(payload.ai_rewritten.unwrap_or(false))
     .bind(normalize_whitespace(&content))
+    // Editing the due date re-arms the reminder: a moved reminder fires again.
+    .bind(due_changed)
     .bind(&now)
     .bind(&id)
     .fetch_one(&state.pool)
@@ -393,6 +397,42 @@ pub async fn unarchive_note(
     .fetch_one(&state.pool)
     .await
     .map_err(internal)?;
+    Ok(Json(with_categories(&state, note).await?))
+}
+
+/// POST /notes/{id}/done — mark a note (typically a reminder) as done.
+/// Idempotent: an already-done note is returned as-is. Archived notes 404
+/// (same rule as GET /notes/{id}). This is the endpoint notification
+/// actions target (spec 4.5); the web UI toggles done via PATCH /notes/{id}.
+pub async fn mark_done(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<NoteWithCategories>, ApiError> {
+    let existing = db::find_note(&state.pool, &id)
+        .await
+        .map_err(internal)?
+        .ok_or((StatusCode::NOT_FOUND, "note not found".to_string()))?;
+    if existing.archived_at.is_some() {
+        return Err((StatusCode::NOT_FOUND, "note not found".to_string()));
+    }
+    if existing.status == "done" {
+        return Ok(Json(with_categories(&state, existing).await?));
+    }
+    let now = Utc::now().to_rfc3339();
+    let note = sqlx::query_as::<_, Note>(
+        "UPDATE notes SET status = 'done', updated_at = ? WHERE id = ? RETURNING *",
+    )
+    .bind(&now)
+    .bind(&id)
+    .fetch_one(&state.pool)
+    .await
+    .map_err(internal)?;
+    // Same rule as PATCH: leaving the inbox drops pending AI proposals.
+    if existing.status == "inbox" {
+        db::delete_pending_proposals(&state.pool, &id)
+            .await
+            .map_err(internal)?;
+    }
     Ok(Json(with_categories(&state, note).await?))
 }
 

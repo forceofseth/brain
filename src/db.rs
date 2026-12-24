@@ -42,6 +42,7 @@ pub async fn init(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     // CREATE TABLE IF NOT EXISTS does not alter existing tables — add new
     // columns in place for databases created by older versions.
     add_column_if_missing(pool, "notes", "ai_rewritten_content", "TEXT").await?;
+    add_column_if_missing(pool, "notes", "notified_at", "TEXT").await?;
     sqlx::query(
         r#"CREATE TABLE IF NOT EXISTS categories (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -429,4 +430,56 @@ pub async fn pending_job_count(pool: &SqlitePool, note_id: &str) -> Result<i64, 
     .fetch_one(pool)
     .await?;
     Ok(count)
+}
+
+// --- Reminder delivery (ntfy, spec 4.5) ---------------------------------------
+
+/// Active reminders whose due time has passed and that have not fired yet.
+/// Due times are compared as parsed RFC3339 datetimes, not strings: clients
+/// send both `Z` and `+00:00` variants, which do not compare lexicographically.
+/// Reminders with an unparseable `due` are skipped with a warning — a reminder
+/// must never fail silently.
+pub async fn due_reminders(
+    pool: &SqlitePool,
+    now: chrono::DateTime<chrono::Utc>,
+) -> Result<Vec<Note>, sqlx::Error> {
+    let candidates = sqlx::query_as::<_, Note>(
+        "SELECT * FROM notes
+         WHERE note_type = 'reminder'
+           AND status != 'done'
+           AND archived_at IS NULL
+           AND due IS NOT NULL
+           AND notified_at IS NULL",
+    )
+    .fetch_all(pool)
+    .await?;
+    let mut due = Vec::new();
+    for note in candidates {
+        match note
+            .due
+            .as_deref()
+            .and_then(|d| chrono::DateTime::parse_from_rfc3339(d).ok())
+        {
+            Some(d) if d <= now => due.push(note),
+            Some(_) => {} // not due yet
+            None => {
+                tracing::warn!(
+                    "reminder {} has unparseable due {:?} — skipping",
+                    note.id,
+                    note.due
+                )
+            }
+        }
+    }
+    Ok(due)
+}
+
+/// Mark a reminder as notified (fired). Called only after a successful publish.
+pub async fn mark_notified(pool: &SqlitePool, id: &str, now: &str) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE notes SET notified_at = ? WHERE id = ?")
+        .bind(now)
+        .bind(id)
+        .execute(pool)
+        .await?;
+    Ok(())
 }

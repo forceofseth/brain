@@ -1266,3 +1266,208 @@ async fn ai_rewritten_flag_tracks_material_content_changes() {
     .await;
     assert_eq!(n7["ai_rewritten"], json!(false));
 }
+
+// --- Reminder delivery: done endpoint + ntfy scanner (spec 4.5) -----------------
+
+/// Mock notifier: records the ids of reminders it was asked to send;
+/// `fail` simulates an unreachable ntfy server.
+#[derive(Default)]
+struct MockNotifier {
+    sent: std::sync::Mutex<Vec<String>>,
+    fail: std::sync::atomic::AtomicBool,
+}
+
+#[async_trait::async_trait]
+impl brain::ntfy::Notifier for MockNotifier {
+    async fn send_reminder(
+        &self,
+        note: &brain::models::Note,
+    ) -> Result<(), brain::ntfy::NtfyError> {
+        if self.fail.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(brain::ntfy::NtfyError("mock failure".to_string()));
+        }
+        self.sent.lock().unwrap().push(note.id.clone());
+        Ok(())
+    }
+}
+
+async fn create_reminder(app: &Router, content: &str, due: &str) -> String {
+    let (status, note) = call(
+        app,
+        "POST",
+        "/notes",
+        Some(json!({"content": content, "type": "reminder", "due": due})),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    note["id"].as_str().unwrap().to_string()
+}
+
+#[tokio::test]
+async fn done_endpoint_marks_reminder_done_idempotently() {
+    let (app, _dir, _pool) = test_app_full("{\"categories\": []}", false).await;
+    let id = create_reminder(&app, "call Sarah", "2025-01-15T09:00:00Z").await;
+
+    let (status, body) = call(&app, "POST", &format!("/notes/{id}/done"), None, true).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["status"], json!("done"));
+
+    // idempotent: marking done again returns the note as-is
+    let (status, body) = call(&app, "POST", &format!("/notes/{id}/done"), None, true).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["status"], json!("done"));
+
+    // unknown note → 404; missing auth → 401
+    let (status, _) = call(&app, "POST", "/notes/nope/done", None, true).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = call(&app, "POST", &format!("/notes/{id}/done"), None, false).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn done_endpoint_rejects_archived_notes() {
+    let (app, _dir, _pool) = test_app_full("{\"categories\": []}", false).await;
+    let id = create_reminder(&app, "call Sarah", "2025-01-15T09:00:00Z").await;
+    let (status, _) = call(&app, "POST", &format!("/notes/{id}/archive"), None, true).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = call(&app, "POST", &format!("/notes/{id}/done"), None, true).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn scanner_fires_due_reminders_exactly_once() {
+    let (app, _dir, pool) = test_app_full("{\"categories\": []}", false).await;
+    let now = chrono::Utc::now();
+    let past = (now - chrono::Duration::hours(1)).to_rfc3339();
+    let future = (now + chrono::Duration::hours(1)).to_rfc3339();
+
+    let due_id = create_reminder(&app, "due now", &past).await;
+    create_reminder(&app, "due later", &future).await;
+    // a plain note with a due date is not a reminder — never fires
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/notes",
+        Some(json!({"content": "plain note", "due": past})),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    let notifier = MockNotifier::default();
+    let sent = brain::ntfy::scan_due(&pool, &notifier, now).await;
+    assert_eq!(sent, 1);
+    assert_eq!(notifier.sent.lock().unwrap().as_slice(), &[due_id.clone()]);
+
+    // second round: the fired reminder does not fire again
+    let sent = brain::ntfy::scan_due(&pool, &notifier, now).await;
+    assert_eq!(sent, 0);
+    assert_eq!(notifier.sent.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn scanner_skips_done_and_archived_reminders() {
+    let (app, _dir, pool) = test_app_full("{\"categories\": []}", false).await;
+    let now = chrono::Utc::now();
+    let past = (now - chrono::Duration::hours(1)).to_rfc3339();
+
+    let done_id = create_reminder(&app, "already done", &past).await;
+    call(&app, "POST", &format!("/notes/{done_id}/done"), None, true).await;
+    let archived_id = create_reminder(&app, "archived", &past).await;
+    call(
+        &app,
+        "POST",
+        &format!("/notes/{archived_id}/archive"),
+        None,
+        true,
+    )
+    .await;
+
+    let notifier = MockNotifier::default();
+    let sent = brain::ntfy::scan_due(&pool, &notifier, now).await;
+    assert_eq!(sent, 0);
+    assert!(notifier.sent.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn editing_due_rearms_reminder() {
+    let (app, _dir, pool) = test_app_full("{\"categories\": []}", false).await;
+    let now = chrono::Utc::now();
+    let past = (now - chrono::Duration::hours(1)).to_rfc3339();
+    let future = (now + chrono::Duration::hours(1)).to_rfc3339();
+
+    let id = create_reminder(&app, "movable", &past).await;
+    let notifier = MockNotifier::default();
+
+    // fires once
+    assert_eq!(brain::ntfy::scan_due(&pool, &notifier, now).await, 1);
+
+    // moving the due date to the future re-arms: no fire while not due
+    let (status, _) = call(
+        &app,
+        "PATCH",
+        &format!("/notes/{id}"),
+        Some(json!({"due": future})),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(brain::ntfy::scan_due(&pool, &notifier, now).await, 0);
+
+    // moving it back to the past fires again
+    let (status, _) = call(
+        &app,
+        "PATCH",
+        &format!("/notes/{id}"),
+        Some(json!({"due": past})),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(brain::ntfy::scan_due(&pool, &notifier, now).await, 1);
+    assert_eq!(notifier.sent.lock().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn failed_publish_is_retried_next_round() {
+    let (app, _dir, pool) = test_app_full("{\"categories\": []}", false).await;
+    let now = chrono::Utc::now();
+    let past = (now - chrono::Duration::hours(1)).to_rfc3339();
+    create_reminder(&app, "retry me", &past).await;
+
+    let notifier = MockNotifier::default();
+    notifier
+        .fail
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+
+    // publish fails → nothing marked notified, nothing lost
+    assert_eq!(brain::ntfy::scan_due(&pool, &notifier, now).await, 0);
+    assert!(notifier.sent.lock().unwrap().is_empty());
+
+    // next round with a healthy ntfy → fires
+    notifier
+        .fail
+        .store(false, std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(brain::ntfy::scan_due(&pool, &notifier, now).await, 1);
+    assert_eq!(notifier.sent.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn scanner_accepts_both_rfc3339_due_variants() {
+    let (app, _dir, pool) = test_app_full("{\"categories\": []}", false).await;
+    let now = chrono::Utc::now();
+    // the web UI sends `Z` (toISOString), the backend generates `+00:00`;
+    // both must compare correctly as datetimes
+    let zulu =
+        (now - chrono::Duration::hours(1)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let offset = (now - chrono::Duration::hours(1)).to_rfc3339();
+    assert!(zulu.ends_with('Z'));
+    assert!(offset.ends_with("+00:00"));
+
+    create_reminder(&app, "zulu variant", &zulu).await;
+    create_reminder(&app, "offset variant", &offset).await;
+
+    let notifier = MockNotifier::default();
+    assert_eq!(brain::ntfy::scan_due(&pool, &notifier, now).await, 2);
+}

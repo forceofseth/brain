@@ -34,6 +34,12 @@
     #   sos_endpoint: "https://sos-ch-dk-2.exo.io"         # Geneva zone
     #   sos_region: "ch-dk-2"             # must match the endpoint zone
     #   sos_bucket: "brain-backup"
+    # Optional vars (ntfy reminder delivery via hosted ntfy.sh, disabled while
+    # ntfy_topic is empty; setup: docs/ntfy.md):
+    #   ntfy_topic: "<long random topic name, e.g. openssl rand -hex 16>"
+    #   ntfy_token: "tk_..."               # only with a paid ntfy.sh plan (access token)
+    #   ntfy_url: "https://ntfy.sh"        # override only for a different/self-hosted server
+    #   ntfy_poll_secs: 30
 
   tasks:
     - name: Apt update and full upgrade
@@ -319,6 +325,7 @@
         url: "https://{{ domain }}/health"
         status_code: 200
       delegate_to: localhost
+      become: false   # runs on the Mac (controller) — must not inherit play-level become
       register: health
       retries: 15
       delay: 4

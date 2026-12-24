@@ -1,4 +1,4 @@
-use brain::{ai, build_app, db, AppState};
+use brain::{ai, build_app, db, ntfy, AppState};
 use std::net::SocketAddr;
 use std::sync::Arc;
 use tracing_subscriber::EnvFilter;
@@ -34,6 +34,20 @@ async fn main() {
 
     // Background worker: processes the ai_jobs queue (one job at a time).
     tokio::spawn(ai::run_worker(pool.clone(), provider, ai_enabled));
+
+    // Reminder delivery (spec 4.5): in-app scheduler publishing due reminders
+    // to ntfy. Disabled unless NTFY_TOPIC is set.
+    match ntfy::NtfyConfig::from_env() {
+        Some(config) => {
+            let notifier = std::sync::Arc::new(ntfy::NtfyNotifier::new(config.clone()));
+            tokio::spawn(ntfy::run_scheduler(
+                pool.clone(),
+                notifier,
+                config.poll_secs,
+            ));
+        }
+        None => tracing::info!("ntfy reminder delivery disabled (NTFY_TOPIC not set)"),
+    }
 
     let app = build_app(state);
     let addr = SocketAddr::from(([0, 0, 0, 0], port));

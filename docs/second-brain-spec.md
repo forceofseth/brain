@@ -107,7 +107,7 @@ Tables (sketch):
 - **Entry path 1 (primary, direct)**: Shortcut "Remind" mode (or CLI `brain capture --remind "<datetime>"`) → pick date/time in iOS → dictate/type the text → backend stores the reminder immediately. No AI involved, no waiting for any session.
 - **Entry path 2 (AI-assisted suggestion, convenience only)**: a plain note containing a date ("meeting Friday 15:00") → during a categorization session the model *suggests* a due date → one tap converts it to a reminder. Never the only way to set a reminder.
 - Reminder = note with `type: reminder` + `due` field + `status` (`pending` → `done`).
-- **Phase 2 delivery**: VPS cron scans due `pending` reminders → publishes to **ntfy.sh** topic (token-protected) → ntfy iOS app shows the notification.
+- **Delivery (implemented, in-app scheduler)**: the app's background scheduler scans due `pending` reminders → publishes to **ntfy.sh** topic (token-protected) → ntfy iOS app shows the notification. (Originally specced as VPS cron; implemented in-app like the AI worker — no host cron needed.)
 - **Ticking off from the notification** — two flows:
   1. **Tap → web UI (primary, robust)**: notification carries a `view` action / click URL → opens `https://brain.lukaskiefer.dev/notes/{id}` → **Done** button in the web UI → `POST /notes/{id}/done`. Works identically on iOS and Android; no token stored at ntfy.
   2. **"Done" HTTP action button (convenience)**: ntfy `http` action → `POST https://brain.lukaskiefer.dev/notes/{id}/done` with a **dedicated low-privilege done-token**. Android: button directly in the notification. iOS: supported but less polished. Privacy note: with hosted ntfy.sh the token is stored on ntfy's servers — acceptable for a scoped done-token; self-host ntfy later if unwanted.

@@ -100,11 +100,15 @@ encrypted backup cron. Idempotent — re-run for updates and rebuilds.
 Manual deploy: `ssh brain-server 'cd /opt/brain && sudo git pull && sudo docker compose down && sudo docker compose up -d --build'`
 
 Backup & restore: [docs/restore.md](docs/restore.md) ·
-Secrets management: [docs/secrets-management.md](docs/secrets-management.md)
+Secrets management: [docs/secrets-management.md](docs/secrets-management.md) ·
+ntfy reminder setup: [docs/ntfy.md](docs/ntfy.md)
 
 ## Status
 
-Slices 1–3: capture API + **PWA** (inbox, overview with search & category
-filters, note/reminder detail with categories and date sheets, create flow,
-installable with offline shell). Next: AI categorization (slice 5, Ollama),
-ntfy reminders, go-live migrations. See the spec for the full phase plan.
+Slices 1–5 + ntfy reminders: capture API + **PWA** (inbox, overview with
+search & category filters, note/reminder detail with categories and date
+sheets, create flow, installable with offline shell), AI categorization
+(slice 5, Ollama) with propose-and-confirm, AI note rewrite, and due-reminder
+delivery via **ntfy** (in-app scheduler, exactly-once firing, tap-through to
+the note in the web UI). Next: ntfy Done action button + daily categorization
+nudge, go-live migrations. See the spec for the full phase plan.

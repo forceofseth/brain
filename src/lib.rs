@@ -8,6 +8,7 @@ pub mod ai;
 pub mod auth;
 pub mod db;
 pub mod models;
+pub mod ntfy;
 pub mod routes;
 
 use axum::{
@@ -45,6 +46,7 @@ pub fn build_app(state: AppState) -> Router {
         .route("/search", get(routes::search))
         .route("/notes/{id}/archive", post(routes::archive_note))
         .route("/notes/{id}/unarchive", post(routes::unarchive_note))
+        .route("/notes/{id}/done", post(routes::mark_done))
         .route("/notes/{id}/proposals", get(routes::list_note_proposals))
         .route("/proposals/{id}/accept", post(routes::accept_proposal))
         .route("/proposals/{id}/reject", post(routes::reject_proposal))
