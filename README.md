@@ -113,5 +113,7 @@ delivery via **Web Push** (in-app scheduler, exactly-once firing, deep links
 into the app) plus the **daily inbox nudge** (spec 4.6, configurable evening
 time). **Web Push is the sole delivery channel**, verified on an iPhone Home
 Screen PWA: notification taps open the reminder directly in the app.
-Post-cleanup delivery, tap behavior, and secret cleanup are confirmed. Next:
-go-live migrations. See the spec for the full phase plan.
+Post-cleanup delivery, tap behavior, and secret cleanup are confirmed.
+Notification controls are disabled in macOS browser tabs (installed Mac and
+mobile PWAs are unchanged); existing browser subscriptions are not removed.
+Next: go-live migrations. See the spec for the full phase plan.

@@ -31,11 +31,18 @@ required.
 2. **iPhone**: add Brain to the Home Screen first (Safari → Share → Add to
    Home Screen) — iOS only exposes Web Push to Home Screen web apps, not
    Safari tabs. Open Brain from the Home Screen.
-   **Android/desktop**: open the PWA (installed or browser tab).
+   **Android/desktop**: open the PWA (installed or browser tab; on macOS, use
+   the installed PWA — see below).
 3. Settings → **Enable notifications** → allow the system permission prompt.
    The subscription registers with the server automatically.
 4. Test: create a reminder due in ~1 minute → the notification arrives within
    one scanner interval → tap opens the reminder directly in the app.
+
+## macOS browser tabs
+
+Settings disables notification controls in macOS browser tabs. Installed macOS
+PWAs and mobile PWAs are unchanged. This is only a Settings UI gate: it does
+not remove or modify an existing browser push subscription.
 
 ## Daily nudge (spec 4.6)
 
