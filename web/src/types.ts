@@ -56,3 +56,10 @@ export interface UpdateNotePayload {
   /** True when the content being saved is an AI rewrite. */
   ai_rewritten?: boolean;
 }
+
+/** Browser PushSubscription JSON (PushSubscription.toJSON()), as sent to
+ * POST /push/subscriptions. */
+export interface PushSubscriptionJSON {
+  endpoint: string;
+  keys: { p256dh: string; auth: string };
+}

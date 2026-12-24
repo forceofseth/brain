@@ -1,7 +1,7 @@
 use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::SqlitePool;
 
-use crate::models::{AiJob, Note, Proposal};
+use crate::models::{AiJob, Note, Proposal, PushSubscription};
 
 /// Open (creating if needed) the SQLite database and initialize the schema.
 pub async fn connect_and_init(path: &str) -> Result<SqlitePool, sqlx::Error> {
@@ -43,6 +43,7 @@ pub async fn init(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     // columns in place for databases created by older versions.
     add_column_if_missing(pool, "notes", "ai_rewritten_content", "TEXT").await?;
     add_column_if_missing(pool, "notes", "notified_at", "TEXT").await?;
+    add_column_if_missing(pool, "notes", "push_notified_at", "TEXT").await?;
     sqlx::query(
         r#"CREATE TABLE IF NOT EXISTS categories (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -120,6 +121,27 @@ pub async fn init(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     .await?;
     sqlx::query(
         "CREATE INDEX IF NOT EXISTS category_proposals_note ON category_proposals (note_id, status)",
+    )
+    .execute(pool)
+    .await?;
+
+    // --- Delivery: web push subscriptions + scheduler state -------------------
+    sqlx::query(
+        r#"CREATE TABLE IF NOT EXISTS push_subscriptions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            endpoint TEXT NOT NULL UNIQUE,
+            p256dh TEXT NOT NULL,
+            auth TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        )"#,
+    )
+    .execute(pool)
+    .await?;
+    sqlx::query(
+        r#"CREATE TABLE IF NOT EXISTS app_kv (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        )"#,
     )
     .execute(pool)
     .await?;
@@ -434,25 +456,45 @@ pub async fn pending_job_count(pool: &SqlitePool, note_id: &str) -> Result<i64, 
 
 // --- Reminder delivery (ntfy, spec 4.5) ---------------------------------------
 
-/// Active reminders whose due time has passed and that have not fired yet.
-/// Due times are compared as parsed RFC3339 datetimes, not strings: clients
-/// send both `Z` and `+00:00` variants, which do not compare lexicographically.
-/// Reminders with an unparseable `due` are skipped with a warning — a reminder
-/// must never fail silently.
+/// Which delivery channels are enabled — a reminder is due for a channel
+/// when that channel hasn't fired for it yet (per-channel exactly-once).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct DueChannels {
+    pub ntfy: bool,
+    pub webpush: bool,
+}
+
+/// Active reminders whose due time has passed and that still have at least
+/// one enabled channel left to fire on. Due times are compared as parsed
+/// RFC3339 datetimes, not strings: clients send both `Z` and `+00:00`
+/// variants, which do not compare lexicographically. Reminders with an
+/// unparseable `due` are skipped with a warning — a reminder must never
+/// fail silently.
 pub async fn due_reminders(
     pool: &SqlitePool,
     now: chrono::DateTime<chrono::Utc>,
+    channels: DueChannels,
 ) -> Result<Vec<Note>, sqlx::Error> {
-    let candidates = sqlx::query_as::<_, Note>(
+    let mut pending = Vec::new();
+    if channels.ntfy {
+        pending.push("notified_at IS NULL");
+    }
+    if channels.webpush {
+        pending.push("push_notified_at IS NULL");
+    }
+    if pending.is_empty() {
+        return Ok(Vec::new());
+    }
+    let sql = format!(
         "SELECT * FROM notes
          WHERE note_type = 'reminder'
            AND status != 'done'
            AND archived_at IS NULL
            AND due IS NOT NULL
-           AND notified_at IS NULL",
-    )
-    .fetch_all(pool)
-    .await?;
+           AND ({})",
+        pending.join(" OR ")
+    );
+    let candidates = sqlx::query_as::<_, Note>(&sql).fetch_all(pool).await?;
     let mut due = Vec::new();
     for note in candidates {
         match note
@@ -482,4 +524,91 @@ pub async fn mark_notified(pool: &SqlitePool, id: &str, now: &str) -> Result<(),
         .execute(pool)
         .await?;
     Ok(())
+}
+
+/// Mark a reminder as delivered via web push (per-channel exactly-once).
+pub async fn mark_push_notified(pool: &SqlitePool, id: &str, now: &str) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE notes SET push_notified_at = ? WHERE id = ?")
+        .bind(now)
+        .bind(id)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+// --- Web push subscriptions ---------------------------------------------------
+
+/// Register or update a browser's push subscription (endpoint is unique).
+pub async fn upsert_push_subscription(
+    pool: &SqlitePool,
+    endpoint: &str,
+    p256dh: &str,
+    auth: &str,
+    now: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO push_subscriptions (endpoint, p256dh, auth, created_at)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth",
+    )
+    .bind(endpoint)
+    .bind(p256dh)
+    .bind(auth)
+    .bind(now)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+pub async fn list_push_subscriptions(
+    pool: &SqlitePool,
+) -> Result<Vec<PushSubscription>, sqlx::Error> {
+    sqlx::query_as::<_, PushSubscription>("SELECT * FROM push_subscriptions ORDER BY id")
+        .fetch_all(pool)
+        .await
+}
+
+pub async fn delete_push_subscription(
+    pool: &SqlitePool,
+    endpoint: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM push_subscriptions WHERE endpoint = ?")
+        .bind(endpoint)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+// --- Scheduler key-value state (daily nudge) ----------------------------------
+
+pub async fn get_kv(pool: &SqlitePool, key: &str) -> Result<Option<String>, sqlx::Error> {
+    let row = sqlx::query_as::<_, (String,)>("SELECT value FROM app_kv WHERE key = ?")
+        .bind(key)
+        .fetch_optional(pool)
+        .await?;
+    Ok(row.map(|r| r.0))
+}
+
+pub async fn set_kv(pool: &SqlitePool, key: &str, value: &str) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO app_kv (key, value) VALUES (?, ?)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+    )
+    .bind(key)
+    .bind(value)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Live inbox count for the daily nudge (active inbox notes; reminders
+/// bypass the inbox by design).
+pub async fn inbox_count(pool: &SqlitePool) -> Result<i64, sqlx::Error> {
+    let (count,) = sqlx::query_as::<_, (i64,)>(
+        "SELECT COUNT(*) FROM notes
+         WHERE status = 'inbox' AND archived_at IS NULL AND note_type = 'note'",
+    )
+    .fetch_one(pool)
+    .await?;
+    Ok(count)
 }

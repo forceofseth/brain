@@ -11,3 +11,4 @@ ansible/inventory.ini
 
 # Build stamp written by deploy before docker build (commit hash for Settings)
 web/.build-commit
+vapid.json

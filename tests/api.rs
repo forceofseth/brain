@@ -56,6 +56,7 @@ async fn test_app_full(
         token: Arc::new(TOKEN.to_string()),
         ai_provider: mock_provider(ai_response),
         ai_enabled,
+        push_public_key: Arc::new(String::new()),
     };
     (build_app(state), dir, pool)
 }
@@ -1021,6 +1022,7 @@ async fn test_app_rewrite(
         token: Arc::new(TOKEN.to_string()),
         ai_provider: mock_provider_text(text_response),
         ai_enabled,
+        push_public_key: Arc::new(String::new()),
     };
     (build_app(state), dir, pool)
 }
@@ -1110,6 +1112,7 @@ async fn ai_rewrite_excludes_todos_and_reattaches_verbatim() {
         token: Arc::new(TOKEN.to_string()),
         ai_provider: Arc::new(Cap { seen: seen.clone() }),
         ai_enabled: true,
+        push_public_key: Arc::new(String::new()),
     };
     let app = build_app(state);
 
@@ -1267,29 +1270,42 @@ async fn ai_rewritten_flag_tracks_material_content_changes() {
     assert_eq!(n7["ai_rewritten"], json!(false));
 }
 
-// --- Reminder delivery: done endpoint + ntfy scanner (spec 4.5) -----------------
+// --- Delivery: done endpoint, channels, scanner, daily nudge (spec 4.5/4.6) ---
 
-/// Mock notifier: records the ids of reminders it was asked to send;
-/// `fail` simulates an unreachable ntfy server.
+/// Mock channel: records the messages it was asked to send; `fail` simulates
+/// an unreachable push service. `attempts` counts every send call (including
+/// failures) so retry behavior is observable.
 #[derive(Default)]
-struct MockNotifier {
-    sent: std::sync::Mutex<Vec<String>>,
+struct MockChannel {
+    sent: std::sync::Mutex<Vec<brain::delivery::PushMessage>>,
+    attempts: std::sync::atomic::AtomicUsize,
     fail: std::sync::atomic::AtomicBool,
 }
 
 #[async_trait::async_trait]
-impl brain::ntfy::Notifier for MockNotifier {
-    async fn send_reminder(
-        &self,
-        note: &brain::models::Note,
-    ) -> Result<(), brain::ntfy::NtfyError> {
+impl brain::delivery::Channel for MockChannel {
+    async fn send(&self, msg: &brain::delivery::PushMessage) -> Result<(), String> {
+        self.attempts
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         if self.fail.load(std::sync::atomic::Ordering::SeqCst) {
-            return Err(brain::ntfy::NtfyError("mock failure".to_string()));
+            return Err("mock failure".to_string());
         }
-        self.sent.lock().unwrap().push(note.id.clone());
+        self.sent.lock().unwrap().push(msg.clone());
         Ok(())
     }
 }
+
+fn channels(
+    ntfy: Option<Arc<MockChannel>>,
+    webpush: Option<Arc<MockChannel>>,
+) -> brain::delivery::ChannelSet {
+    brain::delivery::ChannelSet {
+        ntfy: ntfy.map(|c| c as Arc<dyn brain::delivery::Channel>),
+        webpush: webpush.map(|c| c as Arc<dyn brain::delivery::Channel>),
+    }
+}
+
+const BASE: &str = "https://brain.example.dev";
 
 async fn create_reminder(app: &Router, content: &str, due: &str) -> String {
     let (status, note) = call(
@@ -1302,6 +1318,17 @@ async fn create_reminder(app: &Router, content: &str, due: &str) -> String {
     .await;
     assert_eq!(status, StatusCode::CREATED);
     note["id"].as_str().unwrap().to_string()
+}
+
+async fn notified_flags(pool: &sqlx::SqlitePool, id: &str) -> (bool, bool) {
+    let row = sqlx::query_as::<_, (Option<String>, Option<String>)>(
+        "SELECT notified_at, push_notified_at FROM notes WHERE id = ?",
+    )
+    .bind(id)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    (row.0.is_some(), row.1.is_some())
 }
 
 #[tokio::test]
@@ -1336,7 +1363,7 @@ async fn done_endpoint_rejects_archived_notes() {
 }
 
 #[tokio::test]
-async fn scanner_fires_due_reminders_exactly_once() {
+async fn scanner_fires_due_reminders_once_per_channel() {
     let (app, _dir, pool) = test_app_full("{\"categories\": []}", false).await;
     let now = chrono::Utc::now();
     let past = (now - chrono::Duration::hours(1)).to_rfc3339();
@@ -1355,15 +1382,81 @@ async fn scanner_fires_due_reminders_exactly_once() {
     .await;
     assert_eq!(status, StatusCode::CREATED);
 
-    let notifier = MockNotifier::default();
-    let sent = brain::ntfy::scan_due(&pool, &notifier, now).await;
-    assert_eq!(sent, 1);
-    assert_eq!(notifier.sent.lock().unwrap().as_slice(), &[due_id.clone()]);
+    let ntfy = Arc::new(MockChannel::default());
+    let push = Arc::new(MockChannel::default());
+    let ch = channels(Some(ntfy.clone()), Some(push.clone()));
 
-    // second round: the fired reminder does not fire again
-    let sent = brain::ntfy::scan_due(&pool, &notifier, now).await;
-    assert_eq!(sent, 0);
-    assert_eq!(notifier.sent.lock().unwrap().len(), 1);
+    assert_eq!(brain::delivery::scan_due(&pool, &ch, now, BASE).await, 1);
+    assert_eq!(ntfy.sent.lock().unwrap().len(), 1);
+    assert_eq!(push.sent.lock().unwrap().len(), 1);
+    // deep link opens the note in the web UI (scoped: never hold the mock's
+    // lock across an await — the next scan would deadlock on it)
+    {
+        let sent = ntfy.sent.lock().unwrap();
+        let msg = &sent[0];
+        assert!(
+            msg.url.ends_with(&format!("/overview/{due_id}")),
+            "unexpected url: {}",
+            msg.url
+        );
+    }
+    assert_eq!(notified_flags(&pool, &due_id).await, (true, true));
+
+    // second round: nothing re-fires on either channel
+    assert_eq!(brain::delivery::scan_due(&pool, &ch, now, BASE).await, 0);
+    assert_eq!(ntfy.sent.lock().unwrap().len(), 1);
+    assert_eq!(push.sent.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn scanner_retries_only_the_failed_channel() {
+    let (app, _dir, pool) = test_app_full("{\"categories\": []}", false).await;
+    let now = chrono::Utc::now();
+    let past = (now - chrono::Duration::hours(1)).to_rfc3339();
+    let id = create_reminder(&app, "retry me", &past).await;
+
+    let ntfy = Arc::new(MockChannel::default());
+    let push = Arc::new(MockChannel::default());
+    push.fail.store(true, std::sync::atomic::Ordering::SeqCst);
+    let ch = channels(Some(ntfy.clone()), Some(push.clone()));
+
+    // round 1: ntfy delivers, web push fails → not fully delivered
+    assert_eq!(brain::delivery::scan_due(&pool, &ch, now, BASE).await, 0);
+    assert_eq!(notified_flags(&pool, &id).await, (true, false));
+    assert_eq!(ntfy.attempts.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(push.attempts.load(std::sync::atomic::Ordering::SeqCst), 1);
+
+    // round 2 with a healthy push channel: ONLY web push re-sends
+    push.fail.store(false, std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(brain::delivery::scan_due(&pool, &ch, now, BASE).await, 1);
+    assert_eq!(ntfy.attempts.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(push.attempts.load(std::sync::atomic::Ordering::SeqCst), 2);
+    assert_eq!(notified_flags(&pool, &id).await, (true, true));
+}
+
+#[tokio::test]
+async fn scanner_respects_channel_selection() {
+    let (app, _dir, pool) = test_app_full("{\"categories\": []}", false).await;
+    let now = chrono::Utc::now();
+    let past = (now - chrono::Duration::hours(1)).to_rfc3339();
+
+    // ntfy only: push flag untouched
+    let id1 = create_reminder(&app, "ntfy only", &past).await;
+    let ntfy = Arc::new(MockChannel::default());
+    let ch = channels(Some(ntfy.clone()), None);
+    assert_eq!(brain::delivery::scan_due(&pool, &ch, now, BASE).await, 1);
+    assert_eq!(notified_flags(&pool, &id1).await, (true, false));
+
+    // web push only: id1 already fired on ntfy but is still pending for web
+    // push (per-channel exactly-once), so BOTH reminders get their web push
+    // delivery now; id2 has never fired on ntfy.
+    let id2 = create_reminder(&app, "push only", &past).await;
+    let push = Arc::new(MockChannel::default());
+    let ch = channels(None, Some(push.clone()));
+    assert_eq!(brain::delivery::scan_due(&pool, &ch, now, BASE).await, 2);
+    assert_eq!(notified_flags(&pool, &id1).await, (true, true));
+    assert_eq!(notified_flags(&pool, &id2).await, (false, true));
+    assert_eq!(push.sent.lock().unwrap().len(), 2);
 }
 
 #[tokio::test]
@@ -1384,24 +1477,25 @@ async fn scanner_skips_done_and_archived_reminders() {
     )
     .await;
 
-    let notifier = MockNotifier::default();
-    let sent = brain::ntfy::scan_due(&pool, &notifier, now).await;
-    assert_eq!(sent, 0);
-    assert!(notifier.sent.lock().unwrap().is_empty());
+    let ntfy = Arc::new(MockChannel::default());
+    let ch = channels(Some(ntfy.clone()), None);
+    assert_eq!(brain::delivery::scan_due(&pool, &ch, now, BASE).await, 0);
+    assert!(ntfy.sent.lock().unwrap().is_empty());
 }
 
 #[tokio::test]
-async fn editing_due_rearms_reminder() {
+async fn editing_due_rearms_reminder_on_all_channels() {
     let (app, _dir, pool) = test_app_full("{\"categories\": []}", false).await;
     let now = chrono::Utc::now();
     let past = (now - chrono::Duration::hours(1)).to_rfc3339();
     let future = (now + chrono::Duration::hours(1)).to_rfc3339();
 
     let id = create_reminder(&app, "movable", &past).await;
-    let notifier = MockNotifier::default();
+    let ntfy = Arc::new(MockChannel::default());
+    let push = Arc::new(MockChannel::default());
+    let ch = channels(Some(ntfy.clone()), Some(push.clone()));
 
-    // fires once
-    assert_eq!(brain::ntfy::scan_due(&pool, &notifier, now).await, 1);
+    assert_eq!(brain::delivery::scan_due(&pool, &ch, now, BASE).await, 1);
 
     // moving the due date to the future re-arms: no fire while not due
     let (status, _) = call(
@@ -1413,9 +1507,10 @@ async fn editing_due_rearms_reminder() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(brain::ntfy::scan_due(&pool, &notifier, now).await, 0);
+    assert_eq!(notified_flags(&pool, &id).await, (false, false));
+    assert_eq!(brain::delivery::scan_due(&pool, &ch, now, BASE).await, 0);
 
-    // moving it back to the past fires again
+    // moving it back to the past fires again on both channels
     let (status, _) = call(
         &app,
         "PATCH",
@@ -1425,32 +1520,9 @@ async fn editing_due_rearms_reminder() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(brain::ntfy::scan_due(&pool, &notifier, now).await, 1);
-    assert_eq!(notifier.sent.lock().unwrap().len(), 2);
-}
-
-#[tokio::test]
-async fn failed_publish_is_retried_next_round() {
-    let (app, _dir, pool) = test_app_full("{\"categories\": []}", false).await;
-    let now = chrono::Utc::now();
-    let past = (now - chrono::Duration::hours(1)).to_rfc3339();
-    create_reminder(&app, "retry me", &past).await;
-
-    let notifier = MockNotifier::default();
-    notifier
-        .fail
-        .store(true, std::sync::atomic::Ordering::SeqCst);
-
-    // publish fails → nothing marked notified, nothing lost
-    assert_eq!(brain::ntfy::scan_due(&pool, &notifier, now).await, 0);
-    assert!(notifier.sent.lock().unwrap().is_empty());
-
-    // next round with a healthy ntfy → fires
-    notifier
-        .fail
-        .store(false, std::sync::atomic::Ordering::SeqCst);
-    assert_eq!(brain::ntfy::scan_due(&pool, &notifier, now).await, 1);
-    assert_eq!(notifier.sent.lock().unwrap().len(), 1);
+    assert_eq!(brain::delivery::scan_due(&pool, &ch, now, BASE).await, 1);
+    assert_eq!(ntfy.sent.lock().unwrap().len(), 2);
+    assert_eq!(push.sent.lock().unwrap().len(), 2);
 }
 
 #[tokio::test]
@@ -1468,6 +1540,196 @@ async fn scanner_accepts_both_rfc3339_due_variants() {
     create_reminder(&app, "zulu variant", &zulu).await;
     create_reminder(&app, "offset variant", &offset).await;
 
-    let notifier = MockNotifier::default();
-    assert_eq!(brain::ntfy::scan_due(&pool, &notifier, now).await, 2);
+    let ntfy = Arc::new(MockChannel::default());
+    let ch = channels(Some(ntfy.clone()), None);
+    assert_eq!(brain::delivery::scan_due(&pool, &ch, now, BASE).await, 2);
+}
+
+// --- Daily nudge (spec 4.6) ---------------------------------------------------
+
+fn nudge_cfg(time: &str, tz: chrono_tz::Tz) -> brain::delivery::NudgeConfig {
+    brain::delivery::NudgeConfig {
+        time: chrono::NaiveTime::parse_from_str(time, "%H:%M").unwrap(),
+        tz,
+    }
+}
+
+#[tokio::test]
+async fn nudge_sends_count_and_inbox_link_once_per_day() {
+    let (app, _dir, pool) = test_app_full("{\"categories\": []}", false).await;
+    // two inbox notes + one reminder (reminders bypass the inbox)
+    for content in ["note one", "note two"] {
+        let (status, _) = call(
+            &app,
+            "POST",
+            "/notes",
+            Some(json!({"content": content})),
+            true,
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+    }
+    create_reminder(&app, "a reminder", "2025-01-15T09:00:00Z").await;
+
+    let ntfy = Arc::new(MockChannel::default());
+    let ch = channels(Some(ntfy.clone()), None);
+    let cfg = nudge_cfg("20:00", chrono_tz::UTC);
+    let day = chrono::NaiveDate::from_ymd_opt(2026, 1, 15).unwrap();
+
+    // before 20:00 → no send
+    let before = day.and_hms_opt(19, 0, 0).unwrap().and_utc();
+    assert!(!brain::delivery::maybe_nudge(&pool, &ch, &cfg, before, BASE).await);
+    assert!(ntfy.sent.lock().unwrap().is_empty());
+
+    // after 20:00 → sends with the live count and the inbox deep link
+    let after = day.and_hms_opt(20, 30, 0).unwrap().and_utc();
+    assert!(brain::delivery::maybe_nudge(&pool, &ch, &cfg, after, BASE).await);
+    {
+        let sent = ntfy.sent.lock().unwrap();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].body, "2 notes waiting in your inbox");
+        assert_eq!(sent[0].url, format!("{BASE}/inbox"));
+    }
+
+    // later the same day → no double send
+    let later = day.and_hms_opt(22, 0, 0).unwrap().and_utc();
+    assert!(!brain::delivery::maybe_nudge(&pool, &ch, &cfg, later, BASE).await);
+    assert_eq!(ntfy.sent.lock().unwrap().len(), 1);
+
+    // the next day → sends again
+    let next_day = after + chrono::Duration::days(1);
+    assert!(brain::delivery::maybe_nudge(&pool, &ch, &cfg, next_day, BASE).await);
+    assert_eq!(ntfy.sent.lock().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn nudge_skips_empty_inbox_without_marking_the_day() {
+    let (app, _dir, pool) = test_app_full("{\"categories\": []}", false).await;
+    let ntfy = Arc::new(MockChannel::default());
+    let ch = channels(Some(ntfy.clone()), None);
+    let cfg = nudge_cfg("20:00", chrono_tz::UTC);
+    let evening = chrono::NaiveDate::from_ymd_opt(2026, 1, 15)
+        .unwrap()
+        .and_hms_opt(20, 30, 0)
+        .unwrap()
+        .and_utc();
+
+    // empty inbox → no nudge, and the day is NOT marked as sent…
+    assert!(!brain::delivery::maybe_nudge(&pool, &ch, &cfg, evening, BASE).await);
+    assert!(ntfy.sent.lock().unwrap().is_empty());
+
+    // …so when a note arrives later that evening, the nudge still fires
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/notes",
+        Some(json!({"content": "late note"})),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert!(brain::delivery::maybe_nudge(&pool, &ch, &cfg, evening, BASE).await);
+    assert_eq!(
+        ntfy.sent.lock().unwrap()[0].body,
+        "1 note waiting in your inbox"
+    );
+}
+
+#[tokio::test]
+async fn nudge_respects_timezone() {
+    let (_app, _dir, pool) = test_app_full("{\"categories\": []}", false).await;
+    // Zurich in January is UTC+1: 20:00 local = 19:00 UTC
+    let cfg = nudge_cfg("20:00", chrono_tz::Europe::Zurich);
+    let day = chrono::NaiveDate::from_ymd_opt(2026, 1, 15).unwrap();
+    let ntfy = Arc::new(MockChannel::default());
+    let ch = channels(Some(ntfy.clone()), None);
+
+    // inbox non-empty so only the time gate decides
+    db::set_kv(&pool, "seed", "1").await.unwrap();
+    sqlx::query("INSERT INTO notes (id, title, content, source, status, note_type, created_at, updated_at)
+                 VALUES ('n1', '', 'x', 'web', 'inbox', 'note', '2026-01-15T00:00:00Z', '2026-01-15T00:00:00Z')")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    // 18:30 UTC = 19:30 Zurich → before 20:00, no nudge
+    let before = day.and_hms_opt(18, 30, 0).unwrap().and_utc();
+    assert!(!brain::delivery::maybe_nudge(&pool, &ch, &cfg, before, BASE).await);
+
+    // 19:30 UTC = 20:30 Zurich → after 20:00, nudge fires
+    let after = day.and_hms_opt(19, 30, 0).unwrap().and_utc();
+    assert!(brain::delivery::maybe_nudge(&pool, &ch, &cfg, after, BASE).await);
+}
+
+// --- Web push subscription API -------------------------------------------------
+
+#[tokio::test]
+async fn push_subscription_api_roundtrip() {
+    let (app, _dir, pool) = test_app_full("{\"categories\": []}", false).await;
+
+    // VAPID public key endpoint (empty string in tests — AppState default)
+    let (status, body) = call(&app, "GET", "/push/vapid-public-key", None, true).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body["publicKey"].is_string());
+
+    let sub = json!({
+        "endpoint": "https://push.example.com/sub/1",
+        "keys": { "p256dh": "BPxTestKey", "auth": "authsecret" }
+    });
+
+    // subscribing requires auth
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/push/subscriptions",
+        Some(sub.clone()),
+        false,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    // subscribe
+    let (status, _) = call(&app, "POST", "/push/subscriptions", Some(sub.clone()), true).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let subs = brain::db::list_push_subscriptions(&pool).await.unwrap();
+    assert_eq!(subs.len(), 1);
+    assert_eq!(subs[0].endpoint, "https://push.example.com/sub/1");
+    assert_eq!(subs[0].p256dh, "BPxTestKey");
+
+    // re-subscribing the same endpoint updates instead of duplicating
+    let (status, _) = call(&app, "POST", "/push/subscriptions", Some(sub), true).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(
+        brain::db::list_push_subscriptions(&pool)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+
+    // invalid endpoint rejected
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/push/subscriptions",
+        Some(json!({"endpoint": "ftp://x", "keys": {"p256dh": "a", "auth": "b"}})),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // unsubscribe
+    let (status, _) = call(
+        &app,
+        "DELETE",
+        "/push/subscriptions",
+        Some(json!({"endpoint": "https://push.example.com/sub/1"})),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert!(brain::db::list_push_subscriptions(&pool)
+        .await
+        .unwrap()
+        .is_empty());
 }

@@ -101,14 +101,16 @@ Manual deploy: `ssh brain-server 'cd /opt/brain && sudo git pull && sudo docker 
 
 Backup & restore: [docs/restore.md](docs/restore.md) ·
 Secrets management: [docs/secrets-management.md](docs/secrets-management.md) ·
-ntfy reminder setup: [docs/ntfy.md](docs/ntfy.md)
+ntfy reminder setup: [docs/ntfy.md](docs/ntfy.md) ·
+Web push + daily nudge: [docs/webpush.md](docs/webpush.md)
 
 ## Status
 
-Slices 1–5 + ntfy reminders: capture API + **PWA** (inbox, overview with
+Slices 1–5 + notifications: capture API + **PWA** (inbox, overview with
 search & category filters, note/reminder detail with categories and date
 sheets, create flow, installable with offline shell), AI categorization
-(slice 5, Ollama) with propose-and-confirm, AI note rewrite, and due-reminder
-delivery via **ntfy** (in-app scheduler, exactly-once firing, tap-through to
-the note in the web UI). Next: ntfy Done action button + daily categorization
-nudge, go-live migrations. See the spec for the full phase plan.
+(slice 5, Ollama) with propose-and-confirm, AI note rewrite, and reminder
+delivery via **ntfy and/or Web Push** (in-app scheduler, per-channel
+exactly-once firing, deep links into the app) plus the **daily inbox nudge**
+(spec 4.6, configurable evening time). Next: ntfy Done action button,
+go-live migrations. See the spec for the full phase plan.

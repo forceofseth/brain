@@ -19,6 +19,15 @@ dotenvy = "0.15"
 tower-http = { version = "0.6", features = ["fs"] }
 async-trait = "0.1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+# Web Push delivery (RFC 8291 payload encryption + RFC 8292 VAPID).
+# default-features off: we build requests via request_builder and send with
+# reqwest, avoiding the isahc/hyper client stacks.
+web-push = { version = "0.11", default-features = false }
+# VAPID key generation (ES256); same version/features as web-push uses.
+jwt-simple = { version = "0.12", default-features = false, features = ["pure-rust"] }
+# IANA timezone database for the daily nudge (local evening time, DST-aware).
+chrono-tz = "0.10"
+base64 = "0.22"
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

@@ -11,7 +11,8 @@ use crate::{
     models::{
         normalize_whitespace, validate_status, validate_type, CategoryCount, CreateCategory,
         CreateNote, DeleteCategoryResult, ListQuery, Note, NoteQuery, NoteWithCategories, Proposal,
-        RewritePayload, RewriteResponse, SearchQuery, UpdateNote,
+        RewritePayload, RewriteResponse, SearchQuery, SubscribePush, UnsubscribePush, UpdateNote,
+        VapidPublicKey,
     },
     AppState,
 };
@@ -264,6 +265,7 @@ pub async fn update_note(
            SET title = ?, content = ?, status = ?, due = ?,
                ai_rewritten_content = CASE WHEN ? THEN ? ELSE ai_rewritten_content END,
                notified_at = CASE WHEN ? THEN NULL ELSE notified_at END,
+               push_notified_at = CASE WHEN ? THEN NULL ELSE push_notified_at END,
                updated_at = ?
            WHERE id = ?
            RETURNING *"#,
@@ -274,7 +276,9 @@ pub async fn update_note(
     .bind(&due)
     .bind(payload.ai_rewritten.unwrap_or(false))
     .bind(normalize_whitespace(&content))
-    // Editing the due date re-arms the reminder: a moved reminder fires again.
+    // Editing the due date re-arms the reminder on every channel:
+    // a moved reminder fires again.
+    .bind(due_changed)
     .bind(due_changed)
     .bind(&now)
     .bind(&id)
@@ -643,4 +647,57 @@ pub async fn ai_rewrite(
         }
         Err(ai::AiError::Malformed(m)) => Err((StatusCode::UNPROCESSABLE_ENTITY, m)),
     }
+}
+
+// --- Web push subscriptions ---------------------------------------------------
+
+/// GET /push/vapid-public-key — the VAPID public key browsers pass as
+/// `applicationServerKey` when subscribing. Public key by design; the
+/// private key never leaves the server.
+pub async fn vapid_public_key(State(state): State<AppState>) -> Json<VapidPublicKey> {
+    Json(VapidPublicKey {
+        public_key: state.push_public_key.to_string(),
+    })
+}
+
+/// POST /push/subscriptions — register (or refresh) this browser's push
+/// subscription. The endpoint is unique; re-subscribing updates the keys.
+pub async fn subscribe_push(
+    State(state): State<AppState>,
+    Json(payload): Json<SubscribePush>,
+) -> Result<StatusCode, ApiError> {
+    let endpoint = payload.endpoint.trim();
+    if endpoint.len() > 4096
+        || !(endpoint.starts_with("https://") || endpoint.starts_with("http://"))
+    {
+        return Err(bad_request("invalid push endpoint"));
+    }
+    if payload.keys.p256dh.trim().is_empty() || payload.keys.auth.trim().is_empty() {
+        return Err(bad_request("push subscription keys must not be empty"));
+    }
+    let now = Utc::now().to_rfc3339();
+    db::upsert_push_subscription(
+        &state.pool,
+        endpoint,
+        payload.keys.p256dh.trim(),
+        payload.keys.auth.trim(),
+        &now,
+    )
+    .await
+    .map_err(internal)?;
+    // 204 (not 201): no response body — the PWA's request helper expects
+    // either JSON or 204.
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// DELETE /push/subscriptions — remove this browser's subscription
+/// (called before PushSubscription.unsubscribe() in the PWA).
+pub async fn unsubscribe_push(
+    State(state): State<AppState>,
+    Json(payload): Json<UnsubscribePush>,
+) -> Result<StatusCode, ApiError> {
+    db::delete_push_subscription(&state.pool, payload.endpoint.trim())
+        .await
+        .map_err(internal)?;
+    Ok(StatusCode::NO_CONTENT)
 }

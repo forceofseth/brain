@@ -5,6 +5,9 @@ services:
     env_file: .env
     environment:
       - DATABASE_PATH=/data/brain.db
+      # VAPID keypair for web push lives on the data volume (auto-generated
+      # on first run) so it survives container recreation.
+      - VAPID_KEYS_FILE=/data/vapid.json
     volumes:
       - brain-data:/data
     expose:

@@ -3,6 +3,7 @@ import type {
   CreateNotePayload,
   Note,
   Proposal,
+  PushSubscriptionJSON,
   UpdateNotePayload,
 } from './types';
 
@@ -120,4 +121,19 @@ export const api = {
     request<Note[]>(
       `/search?q=${encodeURIComponent(q)}${archived ? '&archived=true' : ''}`,
     ),
+  // --- Web push (reminder + daily nudge delivery) ---
+  getVapidPublicKey: async (): Promise<string> => {
+    const resp = await request<{ publicKey: string }>('/push/vapid-public-key');
+    return resp.publicKey;
+  },
+  subscribePush: (subscription: PushSubscriptionJSON): Promise<void> =>
+    request<void>('/push/subscriptions', {
+      method: 'POST',
+      body: JSON.stringify(subscription),
+    }),
+  unsubscribePush: (endpoint: string): Promise<void> =>
+    request<void>('/push/subscriptions', {
+      method: 'DELETE',
+      body: JSON.stringify({ endpoint }),
+    }),
 };

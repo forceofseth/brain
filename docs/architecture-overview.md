@@ -55,7 +55,7 @@ Design principles: all devices are pure clients (no local backends); the VPS is 
 
 - **Capture**: Shortcut / Handy / web form / CLI → `POST /notes {content, source, type?, due?, categories?}` → SQLite, `status: inbox`. Reminders are stored *immediately* with their due date — independent of any later session.
 - **Categorization** (manual trigger, e.g. daily evening): UI button → backend loads inbox note + existing category list → Ollama `/api/generate` → JSON proposal (categories, optional suggested due date) → **human confirms/edits** → note filed. AI proposes, human disposes; no auto-filing.
-- **Reminder delivery** (implemented): the in-app scheduler scans due `pending` reminders → publishes to ntfy.sh → iOS notification → tap opens the note in the web UI (`/overview/{id}` — `/notes/{id}` collides with the API route of the same shape) → Done button (a scoped "Done" HTTP action button on Android is a later slice).
+- **Reminder delivery** (implemented): the in-app scheduler scans due `pending` reminders → publishes via the enabled channels (`DELIVERY_CHANNEL`: ntfy and/or Web Push) → notification → tap opens the note in the web UI (`/overview/{id}` — `/notes/{id}` collides with the API route of the same shape) → Done button (a scoped "Done" HTTP action button on Android is a later slice). A daily inbox nudge (4.6) sends the live inbox count with a tap link to the inbox.
 
 ## 4. Tech stack & rationale
 

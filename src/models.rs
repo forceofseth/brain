@@ -23,6 +23,10 @@ pub struct Note {
     /// each reminder exactly once. Reset when `due` is edited.
     #[serde(skip)]
     pub notified_at: Option<String>,
+    /// Set when the reminder was delivered via web push (NULL = not yet).
+    /// Internal only; per-channel exactly-once alongside `notified_at` (ntfy).
+    #[serde(skip)]
+    pub push_notified_at: Option<String>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -181,4 +185,43 @@ pub struct Proposal {
     pub status: String,
     pub created_at: String,
     pub resolved_at: Option<String>,
+}
+
+/// A browser Web Push subscription (RFC 8030). `endpoint` is the push
+/// service URL; `p256dh`/`auth` are the browser's encryption keys
+/// (base64url, as delivered by PushSubscription.toJSON()).
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct PushSubscription {
+    pub id: i64,
+    pub endpoint: String,
+    pub p256dh: String,
+    pub auth: String,
+    pub created_at: String,
+}
+
+/// POST /push/subscriptions payload — the browser's PushSubscription JSON.
+#[derive(Debug, Deserialize)]
+pub struct SubscribePush {
+    pub endpoint: String,
+    pub keys: SubscribePushKeys,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SubscribePushKeys {
+    pub p256dh: String,
+    pub auth: String,
+}
+
+/// DELETE /push/subscriptions payload.
+#[derive(Debug, Deserialize)]
+pub struct UnsubscribePush {
+    pub endpoint: String,
+}
+
+/// GET /push/vapid-public-key response — the key browsers pass as
+/// `applicationServerKey` when subscribing.
+#[derive(Debug, Serialize)]
+pub struct VapidPublicKey {
+    #[serde(rename = "publicKey")]
+    pub public_key: String,
 }

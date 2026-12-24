@@ -7,9 +7,11 @@
 pub mod ai;
 pub mod auth;
 pub mod db;
+pub mod delivery;
 pub mod models;
 pub mod ntfy;
 pub mod routes;
+pub mod webpush;
 
 use axum::{
     middleware,
@@ -25,6 +27,9 @@ pub struct AppState {
     pub token: std::sync::Arc<String>,
     pub ai_provider: std::sync::Arc<dyn ai::AiProvider>,
     pub ai_enabled: bool,
+    /// VAPID public key (base64url) served to browsers for web push
+    /// subscription; empty when web push is unavailable.
+    pub push_public_key: std::sync::Arc<String>,
 }
 
 /// Build the HTTP app: public /health, token-protected API routes,
@@ -51,6 +56,11 @@ pub fn build_app(state: AppState) -> Router {
         .route("/proposals/{id}/accept", post(routes::accept_proposal))
         .route("/proposals/{id}/reject", post(routes::reject_proposal))
         .route("/ai/rewrite", post(routes::ai_rewrite))
+        .route("/push/vapid-public-key", get(routes::vapid_public_key))
+        .route(
+            "/push/subscriptions",
+            post(routes::subscribe_push).delete(routes::unsubscribe_push),
+        )
         .layer(middleware::from_fn_with_state(
             state.clone(),
             auth::require_token,
